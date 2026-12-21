@@ -1,5 +1,7 @@
 name: Importar relatórios ANTT
 on:
+  schedule:
+    - cron: '0 9 * * *'
   workflow_dispatch:
     inputs:
       report:
@@ -37,6 +39,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_EMBEDDING_MODEL: ${{ inputs.model }}
-          REPORT: ${{ inputs.report }}
+          GEMINI_EMBEDDING_MODEL: ${{ inputs.model || 'gemini-embedding-001' }}
+          TRIGGER: ${{ github.event_name }}
+          REPORT: ${{ inputs.report || 'todos' }}
         run: python -u -m src.import_reports
