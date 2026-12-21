@@ -63,11 +63,15 @@ def logout():
 
 def show_answer(result):
     with st.chat_message("assistant"):
-        if result.status != "ok":
+        if result.status not in ("ok", "excerpts"):
             st.info(result.text)
             return
-        st.text(result.text)
-        with st.expander(f"Conferir fontes ({len(result.sources)})"):
+        excerpts = result.status == "excerpts"
+        if excerpts:
+            st.warning(result.text)
+        else:
+            st.text(result.text)
+        with st.expander(f"Conferir fontes ({len(result.sources)})", expanded=excerpts):
             for src in result.sources:
                 st.text(f"[{src['number']}] {src['title']} · Página {src['page']}")
                 for quote in src["quotes"]:

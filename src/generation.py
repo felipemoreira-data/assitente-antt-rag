@@ -38,7 +38,7 @@ class Draft(BaseModel):
 
 
 class Answer(BaseModel):
-    status: Literal["ok", "insufficient", "unverified"]
+    status: Literal["ok", "insufficient", "unverified", "excerpts"]
     text: str
     sources: list[dict]
 
@@ -108,12 +108,22 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
             contents=json.dumps(dict(question=question, sources=context), ensure_ascii=False),
             config=types.GenerateContentConfig(system_instruction=SYSTEM + "\n" + MODES[mode],
                                                response_mime_type="application/json",
-                                               response_schema=Draft, temperature=0))
+                                               response_schema=Draft, temperature=0,
+                                               http_options=types.HttpOptions(
+                                                   retry_options=types.HttpRetryOptions(
+                                                       attempts=2, http_status_codes=[503]))))
         return verify(response.text, hits)
     except Exception as exc:
         code = getattr(exc, "code", None)
         code = code if isinstance(code, int) else 0
         logging.getLogger(__name__).warning("etapa=geracao tipo=%s status=%d", type(exc).__name__, code)
+        if code == 503:
+            return Answer(
+                status="excerpts",
+                text="Gemini temporariamente indisponível. Confira os trechos encontrados pela busca.",
+                sources=[dict(number=i, title=h["document_title"], page=h["page_number"],
+                              url=h["source_url"], quotes=[h["content"]])
+                         for i, h in enumerate(hits, 1)])
         if isinstance(exc, (TimeoutError, httpx.TimeoutException)) or code in (408, 504):
             message = "O Gemini demorou demais para responder. Tente uma pergunta mais curta."
         elif code == 429:
