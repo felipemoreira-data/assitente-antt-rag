@@ -102,3 +102,14 @@ def test_chat_budget_unavailable(ui):
     app.chat_input[0].set_value("Preço?").run()
     assert app.error and "privado" not in app.error[0].value
     ask.assert_not_called()
+
+
+def test_excerpts(ui):
+    app, _, _, ask = ui
+    ask.return_value.status = "excerpts"
+    ask.return_value.text = "Gemini indisponível"
+    enter(app)
+    app.chat_input[0].set_value("Preço?").run()
+    assert app.warning and app.expander and not app.exception
+    assert any("Página 12" in t.value for t in app.text)
+    assert app.session_state["db"].rpc.call_count == 1

@@ -75,3 +75,27 @@ def test_generation_failure(code, expected, caplog):
     assert "segredo" not in str(caught.value) + caplog.text
     assert "pergunta privada" not in caplog.text
     assert f"status={code}" in caplog.text
+
+
+@pytest.mark.parametrize("recover", [True, False])
+def test_service_unavailable(monkeypatch, recover):
+    from src.config import Settings
+    db = Mock()
+    db.rpc.return_value.execute.return_value.data = [HIT]
+    calls = []
+
+    def send(self, request, **kwargs):
+        calls.append(1)
+        if recover and len(calls) == 2:
+            return httpx.Response(200, request=request, json={
+                "candidates": [{"content": {"role": "model", "parts": [{"text": draft()}]}}]})
+        return httpx.Response(503, request=request, json={
+            "error": {"code": 503, "status": "UNAVAILABLE", "message": "busy"}})
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    with Settings("https://demo.supabase.co", "fake", "fake").ai() as ai:
+        result = ask(db, ai, "valor?", [HIT["document_id"]], model="flash")
+    assert len(calls) == 2 and db.rpc.call_count == 1
+    assert result.status == ("ok" if recover else "excerpts")
+    if not recover:
+        assert result.sources[0]["quotes"] == [HIT["content"]]
