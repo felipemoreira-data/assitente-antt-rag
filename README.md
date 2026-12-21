@@ -39,3 +39,11 @@ Após a ingestão, substitua HASH pelo identificador impresso para o relatório.
 Execute `python -m src.vision data/HASH --limit 1` para renderizar uma página candidata em vision/ sem chamar o Gemini. A página inteira preserva legendas e eixos. O filtro considera imagens, regiões vetoriais, tabelas e páginas com pouco texto. Pode incluir ilustrações decorativas e perder figuras pequenas.
 
 Para ativar a análise opcional, defina ENABLE_VISION=true. Configure GEMINI_API_KEY e GEMINI_VISION_MODEL com um modelo Flash disponível no projeto e acrescente `--gemini` para enviar a imagem pública e gerar JSON por página. Valide uma amostra antes de remover o limite. Sem limite, cada página candidata sem cache pode consumir uma chamada. O limite seleciona as primeiras páginas, inclusive as já processadas. O cache usa imagem, prompt e modelo. Execute uma instância por vez. Confira valores e limitações contra o PNG antes da indexação. Resultados permanecem locais.
+
+## Índice de texto e tabelas
+
+Execute `python -m src.indexing data/HASH` após a ingestão, substituindo HASH pelo identificador do PDF. Aceita várias pastas. Gera chunks.json localmente sem analisar imagens. O tamanho de 600 unidades e a sobreposição textual de 100 usam uma aproximação por caracteres, palavras e pontuação. Tabelas longas repetem o cabeçalho e podem ter linhas divididas. O texto da página pode incluir os mesmos dados.
+
+Com GEMINI_API_KEY, GEMINI_EMBEDDING_MODEL compatível com RETRIEVAL_DOCUMENT e EMBEDDING_DIM (proposta inicial 768), acrescente --embed para usar a API em lotes de até 16. Validar a cota e a dimensão antes do processamento completo. O cache local distingue conteúdo, modelo e dimensão.
+
+Para publicação, aplicar antes sql/002_publish.sql uma vez no Supabase. Após ingestão com --upload, usar --embed --publish com credenciais administrativas isoladas. Executar uma instância por vez, mantendo o mesmo modelo, dimensão e segmentação ao retomar. A função SQL troca a versão disponível após verificar quantidade e consistência dos vetores. Documentos ready são preservados. tests/publish.sql destina-se apenas ao banco descartável com as duas migrações.
