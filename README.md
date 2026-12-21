@@ -47,3 +47,9 @@ Execute `python -m src.indexing data/HASH` após a ingestão, substituindo HASH 
 Com GEMINI_API_KEY, GEMINI_EMBEDDING_MODEL compatível com RETRIEVAL_DOCUMENT e EMBEDDING_DIM (proposta inicial 768), acrescente --embed para usar a API em lotes de até 16. Validar a cota e a dimensão antes do processamento completo. O cache local distingue conteúdo, modelo e dimensão.
 
 Para publicação, aplicar antes sql/002_publish.sql uma vez no Supabase. Após ingestão com --upload, usar --embed --publish com credenciais administrativas isoladas. Executar uma instância por vez, mantendo o mesmo modelo, dimensão e segmentação ao retomar. A função SQL troca a versão disponível após verificar quantidade e consistência dos vetores. Documentos ready são preservados. tests/publish.sql destina-se apenas ao banco descartável com as duas migrações.
+
+## Busca híbrida
+
+Após as duas primeiras migrações, aplicar sql/003_search.sql uma vez. Usar src.retrieval.retrieve com a sessão Supabase autenticada do leitor, pergunta e lista de UUIDs dos documentos. Seleção vazia não consulta o banco. Sem cliente de IA, a busca usa apenas termos em português. Para combinar resultados, passar ai, model e dim compatíveis com a indexação. Falhas do provedor são propagadas ao chamador.
+
+A consulta filtra versões disponíveis e permissões antes de ranquear. Combina até 15 candidatos por método com RRF (constante 60) e retorna até seis trechos com página e fonte. A pontuação indica posição relativa, sem garantir que o trecho responda à pergunta. Testar tests/search.sql exclusivamente em banco descartável com tests/mock_supabase.sql e as três migrações.

@@ -6,3 +6,5 @@ create table storage.objects(bucket_id text,name text);
 alter table storage.objects enable row level security;
 grant usage on schema auth,storage to authenticated;
 grant select on storage.objects to authenticated;
+create schema if not exists extensions;
+grant usage on schema extensions to authenticated;
