@@ -113,3 +113,21 @@ def test_excerpts(ui):
     assert app.warning and app.expander and not app.exception
     assert any("Página 12" in t.value for t in app.text)
     assert app.session_state["db"].rpc.call_count == 1
+
+
+def test_session_context_and_markdown(ui):
+    app, _, _, ask = ui
+    ask.return_value.markdown = "**Frete** [1]"
+    enter(app)
+    for i in range(5):
+        app.chat_input[0].set_value(f"Pergunta {i}").run()
+        assert len(ask.call_args.kwargs["history"]) == min(i, 3)
+    assert any(m.value == "**Frete** [1]" for m in app.markdown)
+    next(b for b in app.button if b.label == "Nova conversa").click().run()
+    app.chat_input[0].set_value("Novo tema").run()
+    assert not ask.call_args.kwargs["history"]
+    app.radio[0].set_value("Criar publicação").run()
+    app.chat_input[0].set_value("Post").run()
+    assert not ask.call_args.kwargs["history"]
+    app.multiselect[0].set_value([]).run()
+    assert not app.session_state["history"]
