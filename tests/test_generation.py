@@ -62,7 +62,7 @@ def test_sdk(monkeypatch, mode):
 
 
 @pytest.mark.parametrize("code,expected", [(404, "GEMINI_GENERATION_MODEL"), (429, "limite"),
-                                           (403, "recusado"), (504, "demorou"), (400, "rejeitou")])
+                                           (403, "recusado"), (400, "rejeitou")])
 def test_generation_failure(code, expected, caplog):
     from src.generation import GenerationFailure
     db, ai = Mock(), Mock()
@@ -178,3 +178,22 @@ def test_citation_log_is_private(caplog):
     verify(draft(quote="dado privado"), [HIT])
     assert "motivo=citacao_nao_encontrada" in caplog.text
     assert "dado privado" not in caplog.text
+
+
+@pytest.mark.parametrize("failure", [408, 504, httpx.ReadTimeout("privado"), TimeoutError()])
+def test_generation_timeout_preserves_sources(failure, caplog):
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = [HIT]
+    if isinstance(failure, int):
+        error = RuntimeError("privado")
+        error.code = failure
+    else:
+        error = failure
+    ai.models.generate_content.side_effect = error
+    result = ask(db, ai, "pergunta privada", [HIT["document_id"]], model="flash")
+    assert result.status == "excerpts" and "tempo de espera" in result.text
+    assert result.sources[0]["quotes"] == [HIT["content"]]
+    assert result.sources[0]["page"] == HIT["page_number"]
+    assert result.sources[0]["url"] == HIT["source_url"]
+    assert "duracao_ms=" in caplog.text and "privad" not in caplog.text
+    assert ai.models.generate_content.call_count == db.rpc.call_count == 1

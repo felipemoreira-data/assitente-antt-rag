@@ -1,6 +1,7 @@
 """Respostas fundamentadas e rascunhos para comunicação."""
 import json
 import logging
+from time import monotonic
 import unicodedata
 
 import httpx
@@ -148,6 +149,7 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
     context = [dict(source=i, title=h["document_title"], page=h["page_number"],
                     kind=h.get("content_type", "text"), position=h.get("chunk_index"),
                     content=unicodedata.normalize("NFC", h["content"])) for i, h in enumerate(hits, 1)]
+    started = monotonic()
     try:
         response = ai.models.generate_content(
             model=model,
@@ -166,12 +168,15 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
     except Exception as exc:
         code = getattr(exc, "code", None)
         code = code if isinstance(code, int) else 0
-        logging.getLogger(__name__).warning("etapa=geracao tipo=%s status=%d", type(exc).__name__, code)
+        logging.getLogger(__name__).warning(
+            "etapa=geracao tipo=%s status=%d duracao_ms=%d trechos=%d",
+            type(exc).__name__, code, round((monotonic() - started) * 1000), len(hits))
         if code == 503:
             return excerpts(hits, "Gemini temporariamente indisponível. "
                             "Confira os trechos encontrados pela busca.")
         if isinstance(exc, (TimeoutError, httpx.TimeoutException)) or code in (408, 504):
-            message = "O Gemini demorou demais para responder. Tente uma pergunta mais curta."
+            return excerpts(hits, "O tempo de espera pela resposta do Gemini terminou. "
+                            "Confira abaixo os trechos encontrados nos relatórios.")
         elif code == 429:
             message = "O Gemini atingiu um limite de uso. Aguarde a renovação da cota antes de tentar novamente."
         elif code == 404:
