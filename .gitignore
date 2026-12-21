@@ -226,3 +226,4 @@ __marimo__/
 !.env.example
 .streamlit/secrets.toml
 *.pdf
+/data/
