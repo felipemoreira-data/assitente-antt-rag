@@ -2,6 +2,10 @@
 
 [Plano e andamento](PLAN.md)
 
+## Limite do chat
+
+Aplique `sql/006_chat_budget.sql` antes de atualizar a interface. O Supabase reserva até 10 pedidos por conta por dia, com renovação à meia-noite de Brasília. Perguntas e publicações dividem a cota. Falhas após a reserva e buscas sem evidência também contam. O contador guarda apenas UUID, data e total. Se a verificação falhar, o chat não chama o Gemini. O limite não garante disponibilidade da cota global do provedor.
+
 ## Interface Streamlit
 
 Instale as dependências conforme a seção abaixo. Configure .streamlit/secrets.toml a partir do exemplo ou use variáveis de ambiente. Defina GEMINI_GENERATION_MODEL e, para busca híbrida, o mesmo modelo e dimensão do índice. Mantenha a chave administrativa fora do servidor web. Execute `streamlit run app.py`.
