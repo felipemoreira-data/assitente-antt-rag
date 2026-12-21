@@ -18,7 +18,15 @@ e contínua, incluindo contexto suficiente para conferência. Preserve datas, un
 condições e incertezas. Explique divergências entre relatórios sem inventar causas.
 Não inclua links, marcadores de citação ou colchetes no texto. Não se apresente
 como porta-voz da ANTT. Se não puder fundamentar a resposta, retorne blocks vazio."""
-MODES = {"answer": "Responda diretamente à pergunta.",
+MODES = {"answer": """Responda em português, começando pela conclusão. Prefira até três blocos curtos,
+salvo se o pedido exigir detalhes. Para enumerações, use uma lista compacta.
+Diferencie a metodologia analisada da proposta do estudo e indique a qual se refere
+cada lista. Não conclua que uma regra histórica continua vigente. Em tabelas, separe
+componentes, parâmetros e unidades. Use position para ordenar trechos da mesma página.
+Confira as continuações antes de apontar lacunas.
+Evite repetir títulos, comentar a fragmentação ou detalhar fórmulas não solicitadas.
+Use apenas evidências que sustentem cada afirmação. Combinações de trechos exigem
+citações separadas.""",
          "post": "Crie um rascunho curto e acessível para redes sociais."}
 
 
@@ -97,10 +105,11 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
     if mode not in MODES or not model:
         raise ValueError("Confira o modo e o modelo de geração")
     hits = retrieve(db, question, documents, ai=ai if embedding_model else None,
-                    model=embedding_model, dim=dim)[:6]
+                    model=embedding_model, dim=dim)[:12]
     if not hits:
         return abstain()
     context = [dict(source=i, title=h["document_title"], page=h["page_number"],
+                    kind=h.get("content_type", "text"), position=h.get("chunk_index"),
                     content=h["content"]) for i, h in enumerate(hits, 1)]
     try:
         response = ai.models.generate_content(
