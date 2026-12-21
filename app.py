@@ -70,6 +70,8 @@ def show_answer(result):
         excerpts = result.status == "excerpts"
         if excerpts:
             st.warning(result.text)
+        elif result.markdown:
+            st.markdown(result.markdown)
         else:
             st.text(result.text)
         with st.expander(f"Conferir fontes ({len(result.sources)})", expanded=excerpts):
@@ -123,7 +125,7 @@ def main():
     if not selected:
         st.info("Selecione ao menos um relatório na barra lateral.")
         return
-    st.caption("Cada consulta é independente. A pergunta e os trechos são enviados ao Gemini. "
+    st.caption("O Gemini recebe sua pergunta, os trechos e até três trocas recentes desta conversa. "
                "Evite dados confidenciais.")
     if not state.history:
         with st.container(border=True):
@@ -144,7 +146,7 @@ def main():
                 st.warning("Consulta não liberada. O limite é de 10 pedidos por conta por dia (horário de Brasília).")
                 return
             with st.spinner("Consultando relatórios e conferindo citações…"), settings.ai() as ai:
-                result = ask(state.db, ai, question, selected, model=model,
+                result = ask(state.db, ai, question, selected, model=model, history=tuple(state.history[-3:]),
                              embedding_model=embedding, dim=dim, mode="post" if post else "answer")
         except GenerationFailure as exc:
             st.error(str(exc))

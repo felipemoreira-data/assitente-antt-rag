@@ -113,3 +113,44 @@ def test_cite_continuation_after_original_six():
     assert sent["sources"][6]["position"] == 1
     assert result.sources[0]["page"] == 53
     assert result.sources[0]["quotes"] == [tail["content"]]
+
+
+def test_follow_up_uses_history_but_requires_fresh_quotes():
+    db, ai = Mock(), Mock()
+    prior = verify(draft(), [HIT])
+    db.rpc.return_value.execute.return_value.data = [dict(HIT, content="Novo trecho")]
+    ai.models.generate_content.return_value.text = draft()
+    result = ask(db, ai, "E esses valores?", [HIT["document_id"]], model="flash",
+                 history=[("Quais custos fixos?", prior)])
+    query = db.rpc.call_args.args[1]["question"]
+    assert query.startswith("E esses valores?") and "custos fixos" in query
+    sent = json.loads(ai.models.generate_content.call_args.kwargs["contents"])
+    assert sent["question"] == "E esses valores?"
+    assert "R$ 10" in sent["history"][0]["answer"]
+    assert "[1]" not in sent["history"][0]["answer"]
+    assert result.status == "unverified"
+
+
+def test_bounded_memory_and_topic_change():
+    from src.conversation import contextualize
+    ok = verify(draft(), [HIT])
+    history = [("antiga", ok), ("x" * 900, ok), ("ignorar", verify("{}", [HIT])), ("última", ok)]
+    query, recent = contextualize("Quanto custa o diesel?", history)
+    assert query == "Quanto custa o diesel?"
+    assert [t["question"] for t in recent] == ["x" * 400, "última"]
+    assert len(contextualize("E " + "a" * 1998, history)[0]) == 2000
+    assert "última" in contextualize("Como é calculado?", history)[0]
+
+
+def test_cited_markdown():
+    block = json.loads(draft())["blocks"][0]
+    blocks = [dict(block, kind=k, label="Item | teste") for k in
+              ("paragraph", "bullet", "bullet", "row", "row")]
+    result = verify(json.dumps(dict(blocks=blocks)), [HIT])
+    assert result.markdown.count("| Item | Detalhes | Fontes |") == 1
+    assert result.markdown.count("[1]") == 5
+    assert result.markdown.count("- **Item") == 2
+    assert r"Item \| teste" in result.markdown and r"R\$ 10" in result.markdown
+    for bad in ("", "https://example.org", "[7]"):
+        blocks[-1]["label"] = bad
+        assert verify(json.dumps(dict(blocks=blocks)), [HIT]).status == "unverified"
