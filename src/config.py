@@ -30,4 +30,4 @@ class Settings:
 
     def ai(self):
         return genai.Client(api_key=self.gemini_key, vertexai=False,
-                            http_options={"timeout": 15000})
+                            http_options={"timeout": 60000})

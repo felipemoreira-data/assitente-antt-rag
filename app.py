@@ -6,7 +6,7 @@ import streamlit as st
 from dotenv import dotenv_values
 
 from src.config import Settings
-from src.generation import ask
+from src.generation import ask, GenerationFailure
 
 st.set_page_config(page_title="Consulta de fretes", page_icon=":material/local_shipping:",
                    layout="centered")
@@ -140,6 +140,9 @@ def main():
             with st.spinner("Consultando relatórios e conferindo citações…"), settings.ai() as ai:
                 result = ask(state.db, ai, question, selected, model=model,
                              embedding_model=embedding, dim=dim, mode="post" if post else "answer")
+        except GenerationFailure as exc:
+            st.error(str(exc))
+            return
         except Exception:
             st.error("Consulta interrompida. Tente novamente em instantes.")
             return
