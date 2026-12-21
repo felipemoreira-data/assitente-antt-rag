@@ -53,3 +53,9 @@ Para publicação, aplicar antes sql/002_publish.sql uma vez no Supabase. Após 
 Após as duas primeiras migrações, aplicar sql/003_search.sql uma vez. Usar src.retrieval.retrieve com a sessão Supabase autenticada do leitor, pergunta e lista de UUIDs dos documentos. Seleção vazia não consulta o banco. Sem cliente de IA, a busca usa apenas termos em português. Para combinar resultados, passar ai, model e dim compatíveis com a indexação. Falhas do provedor são propagadas ao chamador.
 
 A consulta filtra versões disponíveis e permissões antes de ranquear. Combina até 15 candidatos por método com RRF (constante 60) e retorna até seis trechos com página e fonte. A pontuação indica posição relativa, sem garantir que o trecho responda à pergunta. Testar tests/search.sql exclusivamente em banco descartável com tests/mock_supabase.sql e as três migrações.
+
+## Respostas e rascunhos
+
+Use src.generation.ask com a sessão autenticada, cliente Gemini, pergunta e IDs dos relatórios. Passe GEMINI_GENERATION_MODEL como model e, para busca híbrida, GEMINI_EMBEDDING_MODEL como embedding_model e a dimensão do índice como dim. Use mode="answer" para consultas ou mode="post" para redes sociais.
+
+A resposta traz text, sources e status. Exiba o texto após validar o resultado completo. Cada referência inclui título, página, URL de origem e trechos literais. O status insufficient indica ausência de evidências e unverified indica resposta inválida ou citação sem correspondência. Falhas de conexão devem ser tratadas separadamente pela interface. Conferir se a passagem sustenta a conclusão ainda exige avaliação factual.

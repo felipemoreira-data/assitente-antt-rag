@@ -1,0 +1,61 @@
+import json
+from unittest.mock import Mock
+from uuid import uuid4
+
+import httpx
+import pytest
+from google import genai
+
+from src.generation import ask, verify
+
+HIT = dict(document_title="Relatório A", document_id=str(uuid4()), chunk_id="abc",
+           source_url="https://www.gov.br/antt/a.pdf", page_number=15,
+           content="Custo fixo de\nR$ 10 por mês.")
+
+
+def draft(source=1, quote="Custo fixo de R$ 10 por mês.", text="O custo mensal é R$ 10."):
+    return json.dumps(dict(blocks=[dict(text=text, evidence=[dict(source=source,quote=quote)])]))
+
+
+@pytest.mark.parametrize("raw", [None, "inválido", draft(0), draft(-1), draft(2), draft(True),
+                                 draft(quote="R$ 100"), draft(quote=" "), draft(text="X [9]"),
+                                 '{"blocks":[{"text":"X","evidence":[]}]}'])
+def test_invalid(raw):
+    answer = verify(raw, [HIT])
+    assert answer.status == "unverified" and not answer.sources
+
+
+def test_no_results():
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = []
+    result = ask(db, ai, "valor?", [HIT["document_id"]], model="flash")
+    assert result.status == "insufficient"
+    ai.models.generate_content.assert_not_called()
+    assert verify('{"blocks":[]}', [HIT]).status == "insufficient"
+
+
+def test_order():
+    data = json.loads(draft(2))
+    data["blocks"] *= 2
+    result = verify(json.dumps(data), [HIT, dict(HIT, page_number=21)])
+    assert len(result.sources) == 1 and result.sources[0]["page"] == 21
+    assert result.text.count("[1]") == 2
+
+
+@pytest.mark.parametrize("mode", ["answer", "post"])
+def test_sdk(monkeypatch, mode):
+    db = Mock()
+    db.rpc.return_value.execute.return_value.data = [HIT]
+
+    def send(self, request, **kwargs):
+        payload = json.loads(request.content)
+        assert "systemInstruction" in payload
+        assert HIT["chunk_id"] not in payload["contents"][0]["parts"][0]["text"]
+        part = {"text": draft()}
+        return httpx.Response(200, request=request, json={
+            "candidates":[{"content":{"role":"model","parts":[part]}}]})
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    with genai.Client(api_key="fake", vertexai=False) as ai:
+        result = ask(db, ai, "valor?", [HIT["document_id"]], model="flash", mode=mode)
+    assert result.status == "ok" and result.sources[0]["url"] == HIT["source_url"]
