@@ -1,6 +1,7 @@
 """Ingestão manual por lotes com retomada a partir do PostgreSQL."""
 import os
 import re
+import time
 from pathlib import Path
 
 from google import genai
@@ -51,6 +52,8 @@ def index(db, ai, model, record, pages):
     print("Trechos salvos", len(saved), "de", len(rows))
     for pos in range(0, len(todo), 16):
         batch = todo[pos:pos+16]
+        if pos:
+            time.sleep(12)
         embed(ai, batch, Path("data/embeddings"), model, DIM)
         db.table("chunks").insert([dict(r, document_id=doc["id"]) for r in batch]).execute()
         print("Trechos salvos", len(saved)+pos+len(batch), "de", len(rows))

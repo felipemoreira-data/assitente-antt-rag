@@ -79,7 +79,12 @@ def embed(client, rows, cache, model, dim):
             except errors.APIError as error:
                 if attempt == 3 or error.code not in (429, 500, 502, 503, 504):
                     raise
-                time.sleep(2 ** (attempt + 1))
+                if error.code == 429:
+                    delay = (65, 90, 120)[attempt]
+                    print(f"Limite Gemini (429). Retomando em {delay} s.")
+                else:
+                    delay = 2 ** (attempt + 1)
+                time.sleep(delay)
         if not response.embeddings or len(response.embeddings) != len(batch):
             raise ValueError("Lote incompleto")
         for path, obj in zip(batch, response.embeddings):

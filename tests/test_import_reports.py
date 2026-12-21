@@ -6,6 +6,8 @@ from src import import_reports as job
 
 
 def test_resume(monkeypatch):
+    sleep = Mock()
+    monkeypatch.setattr(job.time, "sleep", sleep)
     db, ai = Mock(), Mock()
     doc = {"id":"demo","status":"pending"}
     table = db.table.return_value
@@ -36,6 +38,8 @@ def test_resume(monkeypatch):
     doc["status"] = "ready"
     job.index(*args)
     assert len(sizes) == 4
+    assert sleep.call_count == 2
+    sleep.assert_called_with(12)
 
 
 def test_incompatible():

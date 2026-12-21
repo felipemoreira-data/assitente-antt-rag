@@ -57,3 +57,16 @@ def test_sdk_batch(monkeypatch, tmp_path):
     with genai.Client(api_key="fake", vertexai=False) as ai:
         embed(ai,rows,tmp_path,"gemini-embedding-001",2)
     assert rows[1]["embedding"] == [2,1]
+
+
+def test_rate_limit(monkeypatch, tmp_path):
+    from src import indexing
+    sleep = Mock()
+    monkeypatch.setattr(indexing.time, "sleep", sleep)
+    ai = Mock()
+    err = indexing.errors.ClientError(429, {"error": {"code": 429}})
+    response = SimpleNamespace(embeddings=[SimpleNamespace(values=[1., 2.])])
+    ai.models.embed_content.side_effect = [err, response]
+    embed(ai, [{"content": "teste"}], tmp_path, "test", 2)
+    sleep.assert_called_once_with(65)
+    assert ai.models.embed_content.call_count == 2
