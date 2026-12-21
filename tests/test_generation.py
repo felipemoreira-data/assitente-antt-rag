@@ -128,7 +128,9 @@ def test_follow_up_uses_history_but_requires_fresh_quotes():
     assert sent["question"] == "E esses valores?"
     assert "R$ 10" in sent["history"][0]["answer"]
     assert "[1]" not in sent["history"][0]["answer"]
-    assert result.status == "unverified"
+    assert result.status == "excerpts"
+    assert result.sources[0]["quotes"] == ["Novo trecho"]
+    assert "R$ 10" not in result.text and not result.markdown
 
 
 def test_bounded_memory_and_topic_change():
@@ -151,6 +153,28 @@ def test_cited_markdown():
     assert result.markdown.count("[1]") == 5
     assert result.markdown.count("- **Item") == 2
     assert r"Item \| teste" in result.markdown and r"R\$ 10" in result.markdown
-    for bad in ("", "https://example.org", "[7]"):
+    for bad in ("https://example.org", "[7]"):
         blocks[-1]["label"] = bad
         assert verify(json.dumps(dict(blocks=blocks)), [HIT]).status == "unverified"
+
+
+def test_heading_missing_preserves_verified_text():
+    data = json.loads(draft())
+    data["blocks"][0]["kind"] = "row"
+    answer = verify(json.dumps(data), [HIT])
+    assert answer.status == "ok" and "[1]" in answer.markdown
+    assert "| Item" not in answer.markdown
+
+
+def test_literal_quote_normalization():
+    import unicodedata
+    quote = unicodedata.normalize("NFD", "“Custo fixo de R$ 10 por mês.”")
+    assert verify(draft(quote=quote), [HIT]).status == "ok"
+    for altered in ("“R$ 100”", "“ ”", "R$ ... mês", "R$ 10 por ano"):
+        assert verify(draft(quote=altered), [HIT]).status == "unverified"
+
+
+def test_citation_log_is_private(caplog):
+    verify(draft(quote="dado privado"), [HIT])
+    assert "motivo=citacao_nao_encontrada" in caplog.text
+    assert "dado privado" not in caplog.text

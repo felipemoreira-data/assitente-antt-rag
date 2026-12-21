@@ -1,6 +1,7 @@
 """Respostas fundamentadas e rascunhos para comunicação."""
 import json
 import logging
+import unicodedata
 
 import httpx
 from typing import Literal
@@ -20,7 +21,9 @@ Escolha kind paragraph para parágrafos, bullet para itens e row para linhas de 
 Use label para um título curto em destaque ou para a primeira coluna de cada row.
 A evidência deve sustentar tanto label quanto text. Cada linha precisa de evidência.
 Produza uma afirmação por bloco, com uma ou mais evidências que a sustentem.
-Em cada evidência, informe o número da fonte e copie uma passagem literal relevante
+Use o inteiro source da fonte atual, nunca a página ou position. Copie em quote
+uma passagem literal curta, sem aspas externas, reticências adicionadas ou união de trechos,
+relevante
 e contínua, incluindo contexto suficiente para conferência. Preserve datas, unidades,
 condições e incertezas. Explique divergências entre relatórios sem inventar causas.
 Não inclua links, marcadores de citação ou colchetes no texto. Não se apresente
@@ -70,33 +73,50 @@ def abstain(invalid=False):
 
 
 def normalize(text):
-    return " ".join(text.split())
+    return " ".join(unicodedata.normalize("NFC", text).split())
+
+
+def rejected(reason):
+    logging.getLogger(__name__).warning("etapa=validacao motivo=%s", reason)
+    return abstain(True)
+
+
+def excerpts(hits, message):
+    return Answer(
+        status="excerpts", text=message,
+        sources=[dict(number=i, title=h["document_title"], page=h["page_number"],
+                      url=h["source_url"], quotes=[h["content"]])
+                 for i, h in enumerate(hits, 1)])
 
 
 def verify(raw, hits):
     try:
         draft = Draft.model_validate_json(raw, strict=True)
     except ValidationError:
-        return abstain(True)
+        return rejected("formato")
     if not draft.blocks:
         return abstain()
     sources, lines, rows = {}, [], []
     for block in draft.blocks:
         text = normalize(block.text)
         heading = normalize(block.label)
-        if block.kind == "row" and not heading:
-            return abstain(True)
-        if not text or not block.evidence or any(x in (heading + " " + text).lower() for x in ("[", "]", "://", "www.")):
-            return abstain(True)
+        kind = "paragraph" if block.kind == "row" and not heading else block.kind
+        if not block.evidence:
+            return rejected("sem_evidencia")
+        if not text or any(x in (heading + " " + text).lower() for x in ("[", "]", "://", "www.")):
+            return rejected("texto")
         labels = []
         for evidence in block.evidence:
             idx = evidence.source
             quote = normalize(evidence.quote)
             if not 1 <= idx <= len(hits) or not quote:
-                return abstain(True)
+                return rejected("referencia")
             hit = hits[idx - 1]
-            if quote not in normalize(hit["content"]):
-                return abstain(True)
+            original = normalize(hit["content"])
+            if quote not in original and (quote[:1], quote[-1:]) in {("“", "”"), ('"', '"')}:
+                quote = quote[1:-1].strip()
+            if not quote or quote not in original:
+                return rejected("citacao_nao_encontrada")
             if idx not in sources:
                 sources[idx] = dict(number=len(sources)+1, chunk_id=hit["chunk_id"],
                                     document_id=hit["document_id"], title=hit["document_title"],
@@ -108,7 +128,7 @@ def verify(raw, hits):
             if label not in labels:
                 labels.append(label)
         refs = " ".join(labels)
-        rows.append((block.kind, heading, text, refs))
+        rows.append((kind, heading, text, refs))
         lines.append(" ".join(filter(None, (heading, text, refs))))
     return Answer(status="ok", text="\n\n".join(lines), sources=list(sources.values()), markdown=render(rows))
 
@@ -127,7 +147,7 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
         return abstain()
     context = [dict(source=i, title=h["document_title"], page=h["page_number"],
                     kind=h.get("content_type", "text"), position=h.get("chunk_index"),
-                    content=h["content"]) for i, h in enumerate(hits, 1)]
+                    content=unicodedata.normalize("NFC", h["content"])) for i, h in enumerate(hits, 1)]
     try:
         response = ai.models.generate_content(
             model=model,
@@ -138,18 +158,18 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
                                                http_options=types.HttpOptions(
                                                    retry_options=types.HttpRetryOptions(
                                                        attempts=2, http_status_codes=[503]))))
-        return verify(response.text, hits)
+        answer = verify(response.text, hits)
+        if answer.status == "unverified":
+            return excerpts(hits, "Não foi possível confirmar todas as citações. "
+                            "Confira os trechos originais encontrados pela busca.")
+        return answer
     except Exception as exc:
         code = getattr(exc, "code", None)
         code = code if isinstance(code, int) else 0
         logging.getLogger(__name__).warning("etapa=geracao tipo=%s status=%d", type(exc).__name__, code)
         if code == 503:
-            return Answer(
-                status="excerpts",
-                text="Gemini temporariamente indisponível. Confira os trechos encontrados pela busca.",
-                sources=[dict(number=i, title=h["document_title"], page=h["page_number"],
-                              url=h["source_url"], quotes=[h["content"]])
-                         for i, h in enumerate(hits, 1)])
+            return excerpts(hits, "Gemini temporariamente indisponível. "
+                            "Confira os trechos encontrados pela busca.")
         if isinstance(exc, (TimeoutError, httpx.TimeoutException)) or code in (408, 504):
             message = "O Gemini demorou demais para responder. Tente uma pergunta mais curta."
         elif code == 429:
