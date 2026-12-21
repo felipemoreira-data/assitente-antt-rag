@@ -24,3 +24,11 @@ psql -v ON_ERROR_STOP=1 -f tests/mock_supabase.sql -f sql/001_storage.sql -f tes
 ```
 
 Os testes simulam Auth e Storage. Nunca executar os scripts de teste no projeto real.
+
+## Ingestão manual
+
+Execute `python ingest.py` para baixar os oito PDFs oficiais ou acrescente `--reports 1 3` para selecionar relatórios. Use `--local pasta` para ler PDFs confiáveis numerados de 1.pdf a 8.pdf sem acessar o gov.br. A opção local pressupõe que a numeração corresponde às fontes oficiais.
+
+Cada pasta em data/ usa o SHA-256 do PDF e contém original.pdf, metadados e pages-v1.json com texto, tabelas delimitadas por linhas, coordenadas de imagens e regiões vetoriais candidatas. Páginas com pouco texto são sinalizadas para revisão. Resultados visuais e OCR dependem da etapa 04. Execute apenas uma ingestão por vez.
+
+Com as credenciais administrativas descritas acima, acrescente `--upload` para provisionar buckets privados, gravar PDFs e cadastrar documentos pendentes. O JSON permanece local. A publicação depende da indexação posterior. Repita com os números que falharam se o comando encerrar com código 1.
