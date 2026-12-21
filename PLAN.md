@@ -10,5 +10,5 @@ Consultar oito relatórios públicos da ANTT em português, com evidências por 
 - [ ] 06 · Implementação local testada. Migração 003 aplicada. Pendente medir qualidade com Gemini. Filtrar por relatórios antes da busca híbrida. Combinar 15 candidatos por método com RRF e selecionar seis evidências distintas.
 - [ ] 07 · Geração e citações testadas com respostas simuladas. Validar com API real. Gerar respostas e conteúdo com Gemini. Conferir citações e consultar imagens relevantes. Tratar PDFs como dados, apontar divergências e reconhecer lacunas.
 - [ ] 08 · Interface Streamlit testada localmente com login, seleção, histórico e citações. Exibir após validação completa. Pendente homologação com serviços reais.
-- [ ] 09 · Comparar com BM25 em 40 perguntas revisadas pelo setor. Metas iniciais de recall@6 de 85%, precisão de citações de 95% e recuperação p95 até 1 s.
+- [ ] 09 · Automação manual preparada para piloto no GitHub Actions. Piloto textual em 40 perguntas locais. Pendente homologação real. Comparar com BM25 em 40 perguntas revisadas pelo setor. Metas iniciais de recall@6 de 85%, precisão de citações de 95% e recuperação p95 até 1 s.
 - [ ] 10 · Publicar no Streamlit Community Cloud com acesso restrito. Conferir bloqueio externo e abertura de sessão sem baixar PDFs nem reindexar.
