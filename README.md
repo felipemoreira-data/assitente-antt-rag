@@ -32,3 +32,10 @@ Execute `python ingest.py` para baixar os oito PDFs oficiais ou acrescente `--re
 Cada pasta em data/ usa o SHA-256 do PDF e contém original.pdf, metadados e pages-v1.json com texto, tabelas delimitadas por linhas, coordenadas de imagens e regiões vetoriais candidatas. Páginas com pouco texto são sinalizadas para revisão. Resultados visuais e OCR dependem da etapa 04. Execute apenas uma ingestão por vez.
 
 Com as credenciais administrativas descritas acima, acrescente `--upload` para provisionar buckets privados, gravar PDFs e cadastrar documentos pendentes. O JSON permanece local. A publicação depende da indexação posterior. Repita com os números que falharam se o comando encerrar com código 1.
+
+## Análise visual local
+
+Após a ingestão, substitua HASH pelo identificador impresso para o relatório.
+Execute `python -m src.vision data/HASH --limit 1` para renderizar uma página candidata em vision/ sem chamar o Gemini. A página inteira preserva legendas e eixos. O filtro considera imagens, regiões vetoriais, tabelas e páginas com pouco texto. Pode incluir ilustrações decorativas e perder figuras pequenas.
+
+Para ativar a análise opcional, defina ENABLE_VISION=true. Configure GEMINI_API_KEY e GEMINI_VISION_MODEL com um modelo Flash disponível no projeto e acrescente `--gemini` para enviar a imagem pública e gerar JSON por página. Valide uma amostra antes de remover o limite. Sem limite, cada página candidata sem cache pode consumir uma chamada. O limite seleciona as primeiras páginas, inclusive as já processadas. O cache usa imagem, prompt e modelo. Execute uma instância por vez. Confira valores e limitações contra o PNG antes da indexação. Resultados permanecem locais.
