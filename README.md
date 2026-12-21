@@ -64,3 +64,11 @@ A consulta filtra versões disponíveis e permissões antes de ranquear. Combina
 Use src.generation.ask com a sessão autenticada, cliente Gemini, pergunta e IDs dos relatórios. Passe GEMINI_GENERATION_MODEL como model e, para busca híbrida, GEMINI_EMBEDDING_MODEL como embedding_model e a dimensão do índice como dim. Use mode="answer" para consultas ou mode="post" para redes sociais.
 
 A resposta traz text, sources e status. Exiba o texto após validar o resultado completo. Cada referência inclui título, página, URL de origem e trechos literais. O status insufficient indica ausência de evidências e unverified indica resposta inválida ou citação sem correspondência. Falhas de conexão devem ser tratadas separadamente pela interface. Conferir se a passagem sustenta a conclusão ainda exige avaliação factual.
+
+## Ingestão manual no GitHub Actions
+
+Em Settings → Secrets and variables → Actions, cadastre como Repository secrets SUPABASE_URL, SUPABASE_SECRET_KEY (sb_secret_ exclusiva para ingestão) e GEMINI_API_KEY. Restrinja escrita no repositório a pessoas de confiança e revise alterações nos workflows antes de integrá-las. A chave administrativa ignora RLS. Nunca use essa chave no Streamlit.
+
+Após integrar o workflow na main, abra Actions → Importar relatórios ANTT → Run workflow. Selecione main e confirme no AI Studio a disponibilidade de um modelo compatível com RETRIEVAL_DOCUMENT e 768 dimensões. Use o mesmo identificador no Streamlit. O valor sugerido precisa ser validado no projeto. Comece pelo relatório 7. Verifique o status ready e a contagem de trechos antes de selecionar todos. Não há agendamento, geração de respostas nem processamento de imagens nessa rotina.
+
+Em caso de falha, verifique a cota e repita a execução com o mesmo modelo. O processo baixa e extrai os PDFs novamente, ignora versões publicadas e retoma os trechos pendentes após verificar os dados do banco. Lotes de até 16 trechos são gravados antes do próximo pedido. Um lote interrompido antes da gravação pode consumir cota novamente. Se o conteúdo parcial divergir, a execução para para revisão. Evite executar ingestão local e remota ao mesmo tempo.
