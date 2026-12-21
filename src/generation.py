@@ -1,5 +1,8 @@
 """Respostas fundamentadas e rascunhos para comunicação."""
 import json
+import logging
+
+import httpx
 from typing import Literal
 
 from google.genai import types
@@ -86,6 +89,10 @@ def verify(raw, hits):
     return Answer(status="ok", text="\n\n".join(lines), sources=list(sources.values()))
 
 
+class GenerationFailure(Exception):
+    """Mensagem segura para exibição na interface."""
+
+
 def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mode="answer"):
     if mode not in MODES or not model:
         raise ValueError("Confira o modo e o modelo de geração")
@@ -95,10 +102,28 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
         return abstain()
     context = [dict(source=i, title=h["document_title"], page=h["page_number"],
                     content=h["content"]) for i, h in enumerate(hits, 1)]
-    response = ai.models.generate_content(
-        model=model,
-        contents=json.dumps(dict(question=question, sources=context), ensure_ascii=False),
-        config=types.GenerateContentConfig(system_instruction=SYSTEM + "\n" + MODES[mode],
-                                           response_mime_type="application/json",
-                                           response_schema=Draft, temperature=0))
-    return verify(response.text, hits)
+    try:
+        response = ai.models.generate_content(
+            model=model,
+            contents=json.dumps(dict(question=question, sources=context), ensure_ascii=False),
+            config=types.GenerateContentConfig(system_instruction=SYSTEM + "\n" + MODES[mode],
+                                               response_mime_type="application/json",
+                                               response_schema=Draft, temperature=0))
+        return verify(response.text, hits)
+    except Exception as exc:
+        code = getattr(exc, "code", None)
+        code = code if isinstance(code, int) else 0
+        logging.getLogger(__name__).warning("etapa=geracao tipo=%s status=%d", type(exc).__name__, code)
+        if isinstance(exc, (TimeoutError, httpx.TimeoutException)) or code in (408, 504):
+            message = "O Gemini demorou demais para responder. Tente uma pergunta mais curta."
+        elif code == 429:
+            message = "O Gemini atingiu um limite de uso. Aguarde a renovação da cota antes de tentar novamente."
+        elif code == 404:
+            message = "Modelo de geração indisponível. Confira GEMINI_GENERATION_MODEL no Streamlit Secrets."
+        elif code in (401, 403):
+            message = "Acesso ao Gemini recusado. Confira a chave e as permissões do projeto."
+        elif code == 400:
+            message = "O Gemini rejeitou a solicitação. Confira a chave, o modelo e o formato da resposta."
+        else:
+            message = "Falha ao gerar ou validar a resposta. Consulte os logs do aplicativo."
+        raise GenerationFailure(message) from None

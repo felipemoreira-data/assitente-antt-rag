@@ -59,3 +59,19 @@ def test_sdk(monkeypatch, mode):
     with genai.Client(api_key="fake", vertexai=False) as ai:
         result = ask(db, ai, "valor?", [HIT["document_id"]], model="flash", mode=mode)
     assert result.status == "ok" and result.sources[0]["url"] == HIT["source_url"]
+
+
+@pytest.mark.parametrize("code,expected", [(404, "GEMINI_GENERATION_MODEL"), (429, "limite"),
+                                           (403, "recusado"), (504, "demorou"), (400, "rejeitou")])
+def test_generation_failure(code, expected, caplog):
+    from src.generation import GenerationFailure
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = [HIT]
+    error = RuntimeError("segredo")
+    error.code = code
+    ai.models.generate_content.side_effect = error
+    with pytest.raises(GenerationFailure, match=expected) as caught:
+        ask(db, ai, "pergunta privada", [HIT["document_id"]], model="flash")
+    assert "segredo" not in str(caught.value) + caplog.text
+    assert "pergunta privada" not in caplog.text
+    assert f"status={code}" in caplog.text
