@@ -27,7 +27,8 @@ def test_resume(monkeypatch):
 
     monkeypatch.setattr(job, "embed", fake)
     pages = [dict(page_number=i+1,text=str(i),tables=[]) for i in range(39)]
-    args = (db, ai, "model", dict(file_hash="hash",total_pages=39), pages)
+    args = (db, ai, "model", dict(file_hash="hash",total_pages=39), pages, job.Budget(Mock()))
+    args[-1].db.rpc.return_value.execute.return_value.data = 16
     with pytest.raises(TimeoutError):
         job.index(*args)
     assert len(saved) == 16
@@ -38,8 +39,8 @@ def test_resume(monkeypatch):
     doc["status"] = "ready"
     job.index(*args)
     assert len(sizes) == 4
-    assert sleep.call_count == 2
-    sleep.assert_called_with(12)
+    assert sleep.call_count == 3
+    sleep.assert_called_with(20)
 
 
 def test_incompatible():
@@ -52,3 +53,29 @@ def test_missing(monkeypatch):
     monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
     with pytest.raises(SystemExit, match="SUPABASE_SECRET_KEY"):
         job.main()
+
+
+def test_budget():
+    db = Mock()
+    budget = job.Budget(db)
+    result = db.rpc.return_value.execute.return_value
+    result.data = 4
+    assert budget.take(16) == 4
+    result.data = 0
+    with pytest.raises(job.DailyLimit):
+        budget.take(12)
+
+
+def test_finished_schedule(monkeypatch):
+    for k in ("SUPABASE_URL", "SUPABASE_SECRET_KEY", "GEMINI_API_KEY",
+              "GEMINI_EMBEDDING_MODEL", "REPORT", "TRIGGER"):
+        monkeypatch.setenv(k, {"SUPABASE_URL":"https://demo.supabase.co",
+                               "SUPABASE_SECRET_KEY":"sb_secret_demo","REPORT":"todos",
+                               "TRIGGER":"schedule"}.get(k,"demo"))
+    db = Mock()
+    db.table.return_value.select.return_value.eq.return_value.execute.return_value.data = [
+        {"source_url": url} for url in job.REPORTS.values()]
+    monkeypatch.setattr(job, "create_client", lambda *_: db)
+    monkeypatch.setattr(job, "download", Mock(side_effect=AssertionError))
+    job.main()
+    db.rpc.assert_not_called()

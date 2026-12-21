@@ -69,6 +69,12 @@ A resposta traz text, sources e status. Exiba o texto após validar o resultado 
 
 Em Settings → Secrets and variables → Actions, cadastre como Repository secrets SUPABASE_URL, SUPABASE_SECRET_KEY (sb_secret_ exclusiva para ingestão) e GEMINI_API_KEY. Restrinja escrita no repositório a pessoas de confiança e revise alterações nos workflows antes de integrá-las. A chave administrativa ignora RLS. Nunca use essa chave no Streamlit.
 
-Após integrar o workflow na main, abra Actions → Importar relatórios ANTT → Run workflow. Selecione main e confirme no AI Studio a disponibilidade de um modelo compatível com RETRIEVAL_DOCUMENT e 768 dimensões. Use o mesmo identificador no Streamlit. O valor sugerido precisa ser validado no projeto. Comece pelo relatório 7. Verifique o status ready e a contagem de trechos antes de selecionar todos. Não há agendamento, geração de respostas nem processamento de imagens nessa rotina.
+Após integrar o workflow na main, abra Actions → Importar relatórios ANTT → Run workflow. Selecione main e confirme no AI Studio a disponibilidade de um modelo compatível com RETRIEVAL_DOCUMENT e 768 dimensões. Use o mesmo identificador no Streamlit. O valor sugerido precisa ser validado no projeto. Comece pelo relatório 7. Verifique o status ready e a contagem de trechos antes de selecionar todos. A ingestão não gera respostas nem processa imagens.
 
 Em caso de falha, verifique a cota e repita a execução com o mesmo modelo. O processo baixa e extrai os PDFs novamente, ignora versões publicadas e retoma os trechos pendentes após verificar os dados do banco. Lotes de até 16 trechos são gravados antes do próximo pedido. Um lote interrompido antes da gravação pode consumir cota novamente. Se o conteúdo parcial divergir, a execução para para revisão. Evite executar ingestão local e remota ao mesmo tempo.
+
+## Carga diária
+
+Aplicar sql/005_ingestion_budget.sql antes de ativar o workflow. O GitHub agenda a execução às 09h UTC (06h de Brasília), sujeita a atrasos. Relatórios publicados são ignorados pelo agendamento. Quando o acervo estiver completo, a verificação diária continuará sem downloads dos PDFs ou chamadas ao Gemini. A execução manual continua disponível para atualizações.
+
+O contador compartilhado das execuções do Actions reserva até 900 trechos por dia do Pacífico. Há 20 segundos entre lotes. Reservas não são devolvidas em caso de falha. A contagem não representa o consumo faturado pelo Google, que pode incluir novas tentativas e consultas da aplicação. tests/budget.sql é exclusivo para banco descartável.
