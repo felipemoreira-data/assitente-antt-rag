@@ -134,6 +134,9 @@ def main():
         with st.chat_message("user"):
             st.text(question)
         try:
+            if state.db.rpc("reserve_chat", {}).execute().data is not True:
+                st.warning("Consulta não liberada. O limite é de 10 pedidos por conta por dia (horário de Brasília).")
+                return
             with st.spinner("Consultando relatórios e conferindo citações…"), settings.ai() as ai:
                 result = ask(state.db, ai, question, selected, model=model,
                              embedding_model=embedding, dim=dim, mode="post" if post else "answer")

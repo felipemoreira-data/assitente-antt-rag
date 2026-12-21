@@ -2,7 +2,6 @@
 import argparse
 import hashlib
 import json
-import math
 import os
 import re
 import time
@@ -12,6 +11,8 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
 from supabase import create_client
+
+from .vectors import validate
 
 
 def split(text, size=600, overlap=100):
@@ -52,13 +53,6 @@ def chunks(pages):
                 yield dict(page_number=page["page_number"], chunk_index=index,
                            content_type=kind, content=part, metadata=meta)
                 index += 1
-
-
-def validate(vector, dim):
-    if (not vector or len(vector) != dim or not all(math.isfinite(v) for v in vector)
-            or not any(vector)):
-        raise ValueError("Embedding inválido")
-    return vector
 
 
 def embed(client, rows, cache, model, dim):

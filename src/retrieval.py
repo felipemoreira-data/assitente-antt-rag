@@ -3,7 +3,7 @@ from uuid import UUID
 
 from google.genai import types
 
-from .indexing import validate
+from .vectors import validate
 
 
 def retrieve(db, question, documents, *, ai=None, model=None, dim=768):

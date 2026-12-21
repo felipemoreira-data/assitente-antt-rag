@@ -12,6 +12,7 @@ from src.generation import Answer
 @pytest.fixture
 def ui(monkeypatch):
     db = Mock()
+    db.rpc.return_value.execute.return_value.data = True
     monkeypatch.setattr(Settings, "database", lambda _: db)
     auth = db.auth.sign_in_with_password.return_value
     auth.user.app_metadata = {"antt_reader": True}
@@ -80,3 +81,24 @@ def test_no_evidence(ui):
     enter(app)
     app.chat_input[0].set_value("Preço?").run()
     assert app.info[0].value == "Sem evidência" and not app.expander
+
+
+@pytest.mark.parametrize("result", [False, None, "true"])
+def test_chat_denied(ui, result):
+    app, _, _, ask = ui
+    enter(app)
+    rpc = app.session_state["db"].rpc
+    rpc.return_value.execute.return_value.data = result
+    app.chat_input[0].set_value("Preço?").run()
+    rpc.assert_called_once_with("reserve_chat", {})
+    assert app.warning and not app.exception
+    ask.assert_not_called()
+
+
+def test_chat_budget_unavailable(ui):
+    app, _, _, ask = ui
+    enter(app)
+    app.session_state["db"].rpc.side_effect = RuntimeError("privado")
+    app.chat_input[0].set_value("Preço?").run()
+    assert app.error and "privado" not in app.error[0].value
+    ask.assert_not_called()
