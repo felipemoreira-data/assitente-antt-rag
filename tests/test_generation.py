@@ -99,3 +99,17 @@ def test_service_unavailable(monkeypatch, recover):
     assert result.status == ("ok" if recover else "excerpts")
     if not recover:
         assert result.sources[0]["quotes"] == [HIT["content"]]
+
+
+def test_cite_continuation_after_original_six():
+    db, ai = Mock(), Mock()
+    tail = dict(HIT, page_number=53, chunk_index=1, chunk_id="extra",
+                content_type="text", content="risco de acidente e roubo")
+    db.rpc.return_value.execute.return_value.data = [HIT] * 6 + [tail]
+    ai.models.generate_content.return_value.text = draft(
+        7, tail["content"], "A proposta inclui risco de acidente e roubo.")
+    result = ask(db, ai, "Quais custos fixos?", [HIT["document_id"]], model="flash")
+    sent = json.loads(ai.models.generate_content.call_args.kwargs["contents"])
+    assert sent["sources"][6]["position"] == 1
+    assert result.sources[0]["page"] == 53
+    assert result.sources[0]["quotes"] == [tail["content"]]

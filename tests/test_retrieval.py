@@ -10,7 +10,7 @@ def test_lexical():
     db = Mock()
     doc = uuid4()
     retrieve(db, " diesel ", [doc, doc])
-    db.rpc.assert_called_once_with("search_reports", dict(question="diesel",
+    db.rpc.assert_called_once_with("search_context", dict(question="diesel",
         selected=[str(doc)], model_name=None, query_embedding=None))
 
 
