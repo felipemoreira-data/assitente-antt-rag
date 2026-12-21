@@ -1,0 +1,82 @@
+from pathlib import Path
+from unittest.mock import Mock
+from uuid import uuid4
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from src.config import Settings
+from src.generation import Answer
+
+
+@pytest.fixture
+def ui(monkeypatch):
+    db = Mock()
+    monkeypatch.setattr(Settings, "database", lambda _: db)
+    auth = db.auth.sign_in_with_password.return_value
+    auth.user.app_metadata = {"antt_reader": True}
+    docs = db.table.return_value.select.return_value.eq.return_value.order.return_value.execute.return_value
+    docs.data = [dict(id=str(uuid4()), title="Relatório 1")]
+    ask = Mock(return_value=Answer(status="ok", text="Frete [1]", sources=[
+        dict(number=1, title="Relatório 1", page=12, quotes=["Frete"], url="https://www.gov.br/a.pdf")]))
+    monkeypatch.setattr("src.generation.ask", ask)
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=10)
+    app.secrets.update(SUPABASE_URL="https://demo.supabase.co", SUPABASE_PUBLISHABLE_KEY="sb_publishable_demo",
+                       GEMINI_API_KEY="fake", GEMINI_GENERATION_MODEL="flash")
+    return app, auth, docs, ask
+
+
+def enter(app):
+    app.run()
+    app.text_input[0].set_value("user@example.org")
+    app.text_input[1].set_value("fake")
+    app.button[0].click().run()
+    assert not app.exception
+
+
+def test_access(ui):
+    app, auth, _, _ = ui
+    auth.user.app_metadata = {}
+    enter(app)
+    assert app.error and not app.chat_input
+
+
+def test_empty(ui):
+    app, _, docs, _ = ui
+    docs.data = []
+    enter(app)
+    assert app.info and not app.chat_input
+
+
+def test_chat(ui):
+    app, _, _, ask = ui
+    enter(app)
+    app.chat_input[0].set_value("Custos?").run()
+    assert app.expander and len(app.chat_message) == 2
+    app.radio[0].set_value("Criar publicação").run()
+    assert not app.chat_message
+    app.chat_input[0].set_value("Post").run()
+    assert ask.call_args.kwargs["mode"] == "post"
+    next(b for b in app.button if b.label == "Nova conversa").click().run()
+    assert not app.chat_message
+    app.multiselect[0].set_value([]).run()
+    assert not app.chat_input and app.info
+    next(b for b in app.button if b.label == "Sair").click().run()
+    assert len(app.text_input)==2 and not app.exception
+
+
+def test_error_redaction(ui):
+    app, _, _, ask = ui
+    enter(app)
+    ask.side_effect = RuntimeError("credencial confidencial")
+    app.chat_input[0].set_value("Preço?").run()
+    assert app.error and "credencial" not in app.error[0].value
+    assert not app.exception
+
+
+def test_no_evidence(ui):
+    app, _, _, ask = ui
+    ask.return_value = Answer(status="insufficient", text="Sem evidência", sources=[])
+    enter(app)
+    app.chat_input[0].set_value("Preço?").run()
+    assert app.info[0].value == "Sem evidência" and not app.expander

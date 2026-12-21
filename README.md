@@ -1,7 +1,12 @@
 # Assistente ANTT · MVP interno
 
-[Plano e andamento](PLAN.md) · Primeira entrega de configuração e diagnóstico.
-O chat e a ingestão serão implementados nas próximas etapas.
+[Plano e andamento](PLAN.md)
+
+## Interface Streamlit
+
+Instale as dependências conforme a seção abaixo. Configure .streamlit/secrets.toml a partir do exemplo ou use variáveis de ambiente. Defina GEMINI_GENERATION_MODEL e, para busca híbrida, o mesmo modelo e dimensão do índice. Mantenha a chave administrativa fora do servidor web. Execute `streamlit run app.py`.
+
+O acesso exige e-mail e senha do Supabase Auth e a permissão booleana app_metadata.antt_reader=true concedida por um administrador. Somente relatórios publicados aparecem. A interface guarda até 20 interações na sessão e limpa o histórico ao trocar de atividade, seleção ou sair. Perguntas são independentes. A resposta aparece inteira após a validação das citações. O link abre o PDF original no gov.br.
 
 ## Diagnóstico com Python 3.12
 

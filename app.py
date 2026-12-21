@@ -1,0 +1,147 @@
+"""Interface interna para leitura dos relatórios públicos da ANTT."""
+import os
+from urllib.parse import urlsplit
+
+import streamlit as st
+from dotenv import dotenv_values
+
+from src.config import Settings
+from src.generation import ask
+
+st.set_page_config(page_title="Consulta de fretes", page_icon=":material/local_shipping:",
+                   layout="centered")
+state = st.session_state
+st.caption("TRANSPORTE RODOVIÁRIO   /   ESTUDOS DE FRETE")
+st.title("Relatórios da ANTT")
+st.caption("Consulta interna aos estudos da FEALQ/ESALQ-LOG/USP · Assistente não oficial")
+
+
+def configuration():
+    env = {**dotenv_values(".env"), **os.environ}
+    try:
+        env.update(st.secrets.to_dict())
+    except FileNotFoundError:
+        pass
+    config = Settings.read(env)
+    model = env.get("GEMINI_GENERATION_MODEL", "").strip()
+    dim = int(env.get("EMBEDDING_DIM", 768))
+    if not model or dim < 1:
+        raise ValueError
+    return config, model, env.get("GEMINI_EMBEDDING_MODEL") or None, dim
+
+
+def login(settings):
+    with st.container(border=True):
+        st.subheader("Acesso da equipe")
+        st.write("Entre para consultar os relatórios e conferir as páginas citadas.")
+        with st.form("login", clear_on_submit=True):
+            email = st.text_input("E-mail da equipe")
+            password = st.text_input("Senha", type="password")
+            submit = st.form_submit_button("Entrar", type="primary")
+        if submit:
+            try:
+                db = settings.database()
+                auth = db.auth.sign_in_with_password({"email": email.strip(), "password": password})
+                if not auth.session or auth.user.app_metadata.get("antt_reader") is not True:
+                    db.auth.sign_out({"scope": "local"})
+                    st.error("Esta conta não tem acesso ao acervo.")
+                    return
+            except Exception:
+                st.error("Não foi possível entrar. Confira seus dados ou tente mais tarde.")
+                return
+            state.db = db
+            st.rerun()
+
+
+def logout():
+    try:
+        state.db.auth.sign_out({"scope": "local"})
+    except Exception:
+        pass
+    state.clear()
+
+
+def show_answer(result):
+    with st.chat_message("assistant"):
+        if result.status != "ok":
+            st.info(result.text)
+            return
+        st.text(result.text)
+        with st.expander(f"Conferir fontes ({len(result.sources)})"):
+            for src in result.sources:
+                st.text(f"[{src['number']}] {src['title']} · Página {src['page']}")
+                for quote in src["quotes"]:
+                    st.text(f"“{quote}”")
+                url = urlsplit(src["url"])
+                if url.scheme == "https" and url.netloc == "www.gov.br":
+                    st.link_button("Abrir página no PDF", url._replace(
+                        fragment=f"page={src['page']}").geturl())
+
+
+def main():
+    try:
+        settings, model, embedding, dim = configuration()
+    except (ValueError, TypeError, AttributeError):
+        st.warning("Configuração incompleta. Confira as chaves e o modelo de geração no servidor.")
+        return
+    if "db" not in state:
+        login(settings)
+        return
+    st.sidebar.button("Sair", on_click=logout)
+    try:
+        docs = (state.db.table("documents").select("id,title")
+                .eq("status", "ready").order("title").execute().data)
+    except Exception:
+        st.error("Não foi possível consultar o acervo. Tente novamente ou entre outra vez.")
+        return
+    if not docs:
+        state.pop("history", None)
+        st.info("Nenhum relatório disponível para esta conta. Verifique a indexação e o acesso.")
+        return
+    titles = {d["id"]: d["title"] for d in docs}
+    with st.sidebar:
+        st.subheader("Acervo")
+        selected = st.multiselect("Relatórios", list(titles), default=list(titles),
+                                  format_func=titles.get)
+        st.caption(f"{len(selected)} de {len(docs)} selecionados")
+        mode = st.radio("Atividade", ["Perguntar", "Criar publicação"])
+        if st.button("Nova conversa", icon=":material/add:"):
+            state.history = []
+        st.caption("A troca de atividade ou de relatórios limpa a conversa.")
+    scope = (tuple(sorted(selected)), mode)
+    if state.get("scope") != scope:
+        state.history = []
+        state.scope = scope
+    post = mode == "Criar publicação"
+    st.subheader("Rascunho para redes sociais" if post else "Consulte os estudos")
+    if not selected:
+        st.info("Selecione ao menos um relatório na barra lateral.")
+        return
+    st.caption("Cada consulta é independente. A pergunta e os trechos são enviados ao Gemini. "
+               "Evite dados confidenciais.")
+    if not state.history:
+        with st.container(border=True):
+            st.caption("EXEMPLO DE PEDIDO" if post else "EXEMPLO DE PERGUNTA")
+            st.write("Crie um post explicando o papel do diesel no custo do frete." if post
+                     else "Quais custos fixos entram no cálculo do piso mínimo de frete?")
+    for prompt, answer in state.history:
+        with st.chat_message("user"):
+            st.text(prompt)
+        show_answer(answer)
+    question = st.chat_input("Descreva o tema e o público" if post else "Pergunte aos relatórios",
+                             max_chars=2000)
+    if question and question.strip():
+        with st.chat_message("user"):
+            st.text(question)
+        try:
+            with st.spinner("Consultando relatórios e conferindo citações…"), settings.ai() as ai:
+                result = ask(state.db, ai, question, selected, model=model,
+                             embedding_model=embedding, dim=dim, mode="post" if post else "answer")
+        except Exception:
+            st.error("Consulta interrompida. Tente novamente em instantes.")
+            return
+        state.history = (state.history + [(question, result)])[-20:]
+        show_answer(result)
+
+
+main()
