@@ -3,7 +3,7 @@
 Consultar oito relatórios públicos da ANTT em português, com evidências por página. Cada etapa inclui testes e atualização deste plano. Envio e merge têm aprovações separadas.
 
 - [ ] 01 · Fundação. Clientes Python 3.12 e diagnóstico local prontos. Validar Supabase Auth, modelos, dimensão dos embeddings e cotas Gemini no projeto real.
-- [ ] 02 · Persistir PDFs e figuras em buckets privados. Criar documents, images e chunks com pgvector e busca textual em português. Testar bloqueio de acesso anônimo e de escrita pelo chat.
+- [ ] 02 · Migração e testes locais prontos. Pendente validar no Supabase. Persistir PDFs e figuras em buckets privados. Criar documents, images e chunks com pgvector e busca textual em português. Testar bloqueio de acesso anônimo e de escrita pelo chat.
 - [ ] 03 · Ingerir PDFs via script com PyMuPDF. Preservar páginas e tabelas. Ignorar hashes já processados e manter a versão anterior até a nova ficar pronta.
 - [ ] 04 · Interpretar recortes, gráficos vetoriais e páginas digitalizadas com Gemini. Registrar valores ilegíveis e guardar o original para conferência.
 - [ ] 05 · Indexar texto e descrições com Gemini. Começar com 600 tokens e sobreposição de 100. Preservar tabelas, página e versão do modelo.
