@@ -228,10 +228,36 @@ def try_groq(key, question, recent, context, hits, mode, start, progress):
     return None
 
 
+def direct_definition(label, hits):
+    """Citar uma definição explícita, com sujeito e predicado na mesma frase."""
+    words = re.findall(r"[^\W\d_]+", re.sub(r"\([^()]*\)", "", label))
+    if len(words) < 2 or len(words) > 18:
+        return None
+    terms = [re.escape(w[:-1]) + "s?" if w.endswith("s") else re.escape(w) for w in words]
+    subject = " ".join(terms)
+    if words[0].casefold() != "custo":
+        subject = r"(?:custo )?" + subject
+    pattern = re.compile(
+        r"\b(?:[oa] )?" + subject +
+        r" (?:equivale|corresponde|representa|consiste|refere-se|compreende) [^.!?]{20,450}\."
+        r"(?: (?:Acrescenta-se|Inclui-se|Aplica-se) (?:esse|este) componente [^.!?]{10,220}\.)?", re.I)
+    for hit in hits:
+        match = pattern.search(normalize(hit["content"]))
+        if match:
+            quote = match.group()
+            draft = Draft(blocks=[Block(text=f'“{quote}”', evidence=[Evidence(source=1, quote=quote)])])
+            answer = verify(draft.model_dump_json(), [hit])
+            if answer.status == "ok":
+                return answer.model_copy(update={"notice": "Definição extraída diretamente do relatório."})
+    return None
+
+
 def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mode="answer", history=(), progress=None, groq_key=""):
     if mode not in MODES or not model:
         raise ValueError("Confira o modo e o modelo de geração")
     start = monotonic()
+    if history and history[-1][0] == question and history[-1][1].status in ("excerpts", "insufficient", "unverified"):
+        history = history[:-1]
     query, recent = contextualize(question, history)
     focus = question
     if recent:
@@ -248,6 +274,11 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
         # A linha pode estar além do limite de texto do histórico. Buscar pelo nome
         # do item e manter a exigência de evidências recuperadas nesta consulta.
         reports = sorted(report_numbers(focus))
+        prior_docs = {src["document_id"] for src in history[-1][1].sources
+                      if src["document_id"] in documents and
+                      (not reports or report_numbers(src["title"]).intersection(reports))}
+        if len(prior_docs) == 1 and len(reports) <= 1:
+            documents = list(prior_docs)
         scope = intent(focus)
         prefix = " ".join(f"RT {n}" for n in reports)
         if scope in ("proposta", "analisada"):
@@ -266,6 +297,13 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
         if resolve_item:
             focused = select_scope(focus, item_context(db, label, documents, hits))
             hits = focused or hits
+            if len(documents) == 1 and re.fullmatch(
+                    r"(?:explique(?: melhor)?|detalhe) (?:o|a) (?:últim|primeir|segund|terceir|quart|quint|sext|sétim|oitav|non|décim|penúltim)[oa] (?:componente|item|linha|parcela|ponto)[.!?]*",
+                    normalize(question.split("\nItem referido")[0]), re.I):
+                direct = direct_definition(label, hits)
+                if direct:
+                    logging.getLogger(__name__).info("etapa=geracao resultado=definicao_literal")
+                    return direct
     log = logging.getLogger(__name__)
     log.info("etapa=busca duracao_ms=%d trechos=%d", round((monotonic()-start)*1000), len(hits))
     if not hits:
