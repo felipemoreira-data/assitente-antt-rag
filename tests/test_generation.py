@@ -447,3 +447,32 @@ def test_item_search_failure_preserves_hybrid_hits():
     db = Mock()
     db.table.side_effect = httpx.ReadTimeout("timeout")
     assert item_context(db, "Custo de depreciação", [HIT["document_id"]], [HIT]) == [HIT]
+
+
+def test_rt1_scoped_before_limit_and_direct_quote_on_retry(monkeypatch):
+    from diagnostics.groq_benchmark import QUESTION, TABLE
+    from src import generation
+    prompt = "Explique melhor o último componente."
+    label = "Custo adicional de cargas perigosas (Cper)"
+    prior = generation.Answer(status="ok", text="Tabela", item_labels=[label],
+        sources=[dict(document_id="rt1", title="Relatório Técnico 1")])
+    failed = generation.Answer(status="excerpts", text="Erro", sources=[])
+    quote = ("O custo adicional de carga perigosa equivale às despesas necessárias para adequar o "
+             "transportador e a composição veicular em conformidade com os requisitos das normas que "
+             "regulam o transporte de cargas classificadas como perigosas. Acrescenta-se esse componente "
+             "aos custos fixos do transporte dos tipos de cargas perigosas.")
+    hit = dict(HIT, document_id="rt1", document_title="Relatório Técnico 1", page_number=57,
+               content="15/04/2019\n" + quote)
+    retrieve = Mock(return_value=[hit])
+    monkeypatch.setattr(generation, "retrieve", retrieve)
+    ai = Mock()
+    groq = Mock(side_effect=AssertionError("Geração externa inesperada"))
+    monkeypatch.setattr(generation, "try_groq", groq)
+    result = ask(None, ai, prompt, ["rt1", "rt2", "rt7"], model="test", groq_key="test",
+                 history=[(QUESTION, prior), (TABLE, prior), (prompt, failed)])
+    assert retrieve.call_args.args[2] == ["rt1"]
+    assert result.sources[0]["page"] == 57 and result.sources[0]["quotes"] == [quote]
+    assert result.status == "ok" and result.notice
+    ai.models.generate_content.assert_not_called()
+    groq.assert_not_called()
+    assert generation.direct_definition("Custo de depreciação", [hit]) is None
