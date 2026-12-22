@@ -285,3 +285,17 @@ def test_table_survives_failed_explanation(ui, status):
     assert table.sources == prior.sources
     assert "novas explicações" in app.info[-1].value
     assert referenced_label("Explique melhor o último componente.", history) == labels[-1]
+
+
+def test_answer_without_notice_on_display_and_rerun(ui):
+    app, _, _, ask = ui
+    legacy = Answer(status="ok", text="Resposta preservada", sources=[])
+    del legacy.notice
+    ask.return_value = legacy
+    enter(app)
+    app.chat_input[0].set_value("Quais os custos fixos?").run()
+    assert not app.exception
+    app.run()
+    assert not app.exception
+    assert any(t.value == legacy.text for t in app.text)
+    ask.assert_called_once()

@@ -70,8 +70,8 @@ def show_answer(result):
         if result.status not in ("ok", "excerpts"):
             st.info(result.text)
             return
-        if result.notice:
-            st.info(result.notice)
+        if notice := getattr(result, "notice", ""):
+            st.info(notice)
         excerpts = result.status == "excerpts"
         if excerpts:
             st.warning(result.text)
