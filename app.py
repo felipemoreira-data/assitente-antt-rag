@@ -91,6 +91,18 @@ def show_answer(result):
                     st.link_button("Abrir página no PDF", url)
 
 
+def show_balance(slot):
+    try:
+        remaining = state.db.rpc("chat_remaining", {}).execute().data
+    except Exception:
+        remaining = None
+    if type(remaining) is int and 0 <= remaining <= 50:
+        slot.metric("Consultas restantes hoje", f"{remaining} de 50")
+    else:
+        slot.caption("Saldo temporariamente indisponível.")
+    return remaining
+
+
 def main():
     try:
         settings, model, embedding, dim, groq_key = configuration()
@@ -114,6 +126,8 @@ def main():
         return
     titles = {d["id"]: d["title"] for d in docs}
     with st.sidebar:
+        balance = st.empty()
+        st.caption("Renovação à meia-noite de Brasília. Cache e comandos locais não consomem cota.")
         st.subheader("Acervo")
         selected = st.multiselect("Relatórios", list(titles), default=list(titles),
                                   format_func=titles.get)
@@ -129,6 +143,7 @@ def main():
     post = mode == "Criar publicação"
     st.subheader("Rascunho para redes sociais" if post else "Consulte os estudos")
     if not selected:
+        show_balance(balance)
         st.info("Selecione ao menos um relatório na barra lateral.")
         return
     providers = "Groq e Gemini" if groq_key else "Gemini"
@@ -145,48 +160,56 @@ def main():
         show_answer(answer)
     question = st.chat_input("Descreva o tema e o público" if post else "Pergunte aos relatórios",
                              max_chars=2000)
-    if question and question.strip():
-        with st.chat_message("user"):
-            st.text(question)
-        started = monotonic()
-        route = "local"
-        outcome = "erro"
-        progress = st.empty()
-        try:
-            reply = None if post else local_reply(question, titles, selected)
-            result = Answer(status="local", text=reply, sources=[]) if reply else None
-            if not post and result is None:
-                result = previous_table(question, state.history, selected)
-                if result is None and not TABLE_REQUEST.fullmatch(normalize(question)):
-                    route = "cache"
-                    result = cached_answer(question, state.history)
-            if result is None:
-                route = "rag"
-                if state.db.rpc("reserve_chat", {}).execute().data is not True:
-                    outcome = "limite"
-                    st.warning("Consulta não liberada. O limite é de 10 pedidos por conta por dia (horário de Brasília).")
-                    return
-                progress.caption("Buscando evidências nos relatórios…")
-                with settings.ai() as ai:
-                    result = ask(state.db, ai, question, selected, model=model, history=tuple(state.history[-3:]),
-                                 embedding_model=embedding, dim=dim, mode="post" if post else "answer",
-                                 progress=progress.caption, groq_key=groq_key)
-            outcome = "ajuda" if reply else result.status
-        except GenerationFailure as exc:
-            st.error(str(exc))
-            return
-        except Exception:
-            st.error("Consulta interrompida. Tente novamente em instantes.")
-            return
-        finally:
-            progress.empty()
-            logging.getLogger("src.generation").info(
-                "etapa=consulta rota=%s resultado=%s duracao_ms=%d",
-                route, outcome, round((monotonic()-started)*1000))
-        if route == "cache":
-            st.caption("Resposta recuperada desta conversa.")
-        state.history = (state.history + [(question, result)])[-20:]
-        show_answer(result)
+    if not question or not question.strip():
+        show_balance(balance)
+        return
+    with st.chat_message("user"):
+        st.text(question)
+    started = monotonic()
+    route = "local"
+    outcome = "erro"
+    progress = st.empty()
+    try:
+        reply = None if post else local_reply(question, titles, selected)
+        result = Answer(status="local", text=reply, sources=[]) if reply else None
+        if not post and result is None:
+            result = previous_table(question, state.history, selected)
+            if result is None and not TABLE_REQUEST.fullmatch(normalize(question)):
+                route = "cache"
+                result = cached_answer(question, state.history)
+        if result is None:
+            route = "rag"
+            allowed = state.db.rpc("reserve_chat", {}).execute().data
+            remaining = show_balance(balance)
+            if allowed is not True:
+                outcome = "limite"
+                st.warning("Cota de 50 consultas esgotada. Renovação à meia-noite de Brasília."
+                           if remaining == 0 and type(remaining) is int else
+                           "Consulta não autorizada. Verifique seu acesso ou tente entrar novamente.")
+                return
+            progress.caption("Buscando evidências nos relatórios…")
+            with settings.ai() as ai:
+                result = ask(state.db, ai, question, selected, model=model, history=tuple(state.history[-3:]),
+                             embedding_model=embedding, dim=dim, mode="post" if post else "answer",
+                             progress=progress.caption, groq_key=groq_key)
+        else:
+            show_balance(balance)
+        outcome = "ajuda" if reply else result.status
+    except GenerationFailure as exc:
+        st.error(str(exc))
+        return
+    except Exception:
+        st.error("Consulta interrompida. Tente novamente em instantes.")
+        return
+    finally:
+        progress.empty()
+        logging.getLogger("src.generation").info(
+            "etapa=consulta rota=%s resultado=%s duracao_ms=%d",
+            route, outcome, round((monotonic()-started)*1000))
+    if route == "cache":
+        st.caption("Resposta recuperada desta conversa.")
+    state.history = (state.history + [(question, result)])[-20:]
+    show_answer(result)
 
 
 main()

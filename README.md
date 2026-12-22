@@ -4,7 +4,7 @@
 
 ## Limite do chat
 
-Aplique `sql/006_chat_budget.sql` antes de atualizar a interface. O Supabase reserva até 10 pedidos por conta por dia, com renovação à meia-noite de Brasília. Perguntas e publicações dividem a cota. Falhas após a reserva e buscas sem evidência também contam. O contador guarda apenas UUID, data e total. Se a verificação falhar, o chat não chama os provedores. O limite não garante disponibilidade da cota global do provedor.
+Aplique `sql/006_chat_budget.sql` e depois `sql/008_chat_remaining.sql` antes de atualizar a interface. O Supabase reserva até 50 pedidos por conta por dia, com renovação à meia-noite de Brasília. Perguntas e publicações dividem a cota. Falhas após a reserva e buscas sem evidência também contam. O contador guarda apenas UUID, data e total. Se a verificação falhar, o chat não chama os provedores. O limite não garante disponibilidade da cota global do provedor.
 
 ## Interface Streamlit
 
