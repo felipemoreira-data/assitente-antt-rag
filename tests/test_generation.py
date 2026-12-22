@@ -344,3 +344,40 @@ def test_groq_budget(monkeypatch):
     assert budget.reserve("a", 5000)
     monkeypatch.setattr(groq_api, "monotonic", lambda: 61)
     assert budget.reserve("a", 8000)
+
+
+@pytest.mark.parametrize("tail_in_search", [True, False])
+def test_rt1_complete_list_under_groq_limit(monkeypatch, tail_in_search):
+    from diagnostics.groq_benchmark import HITS, QUESTION, TABLE
+    from src.generation import previous_table
+    from src import generation
+    head, tail = HITS[:2]
+    fillers = [dict(head, page_number=i, content="outro trecho " * 120) for i in range(10)]
+    hits = [fillers[0], head, *fillers[1:]] + ([tail] if tail_in_search else [])
+    monkeypatch.setattr(generation, "retrieve", lambda *a, **kw: hits)
+    db = Mock()
+    db.table().select().eq().eq().eq().eq().limit().execute.return_value.data = [
+        dict(id="1", content=tail["content"])]
+    db.reset_mock()
+
+    def complete(key, model, system, payload, timeout):
+        sources = json.loads(payload)["sources"]
+        assert len(sources) < len(hits)
+        assert [s["position"] for s in sources[:2]] == [0, 1]
+        assert "risco de acidente e roubo" in sources[1]["content"]
+        assert "adicional de cargas perigosas" in sources[1]["content"]
+        items = ["depreciação do caminhão", "depreciação do implemento",
+                 "remuneração do capital do caminhão", "remuneração do implemento",
+                 "mão de obra de motoristas", "tributos e taxas",
+                 "risco de acidente e roubo", "adicional de cargas perigosas"]
+        return json.dumps(dict(blocks=[dict(kind="bullet", label=item, text=item,
+            evidence=[dict(source=1 if i < 6 else 2, quote=item)])
+            for i, item in enumerate(items)])), 1000
+
+    monkeypatch.setattr(generation.groq_api, "complete", complete)
+    result = ask(db, Mock(), QUESTION, ["rt1"], model="gemini-helium", groq_key="test")
+    assert len(result.bullets) == 8
+    assert db.table.call_count == int(not tail_in_search)
+    table = previous_table(TABLE, [(QUESTION, result)], ["rt1"])
+    assert "roubo" in table.markdown and "cargas perigosas" in table.markdown
+    assert len(table.sources) == 2
