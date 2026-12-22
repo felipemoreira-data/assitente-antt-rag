@@ -106,7 +106,7 @@ def test_cite_continuation_after_original_six():
     db, ai = Mock(), Mock()
     tail = dict(HIT, page_number=53, chunk_index=1, chunk_id="extra",
                 content_type="text", content="risco de acidente e roubo")
-    db.rpc.return_value.execute.return_value.data = [HIT] * 6 + [tail]
+    db.rpc.return_value.execute.return_value.data = [dict(HIT, chunk_id=str(i), content=f"Trecho {i}") for i in range(6)] + [tail]
     ai.models.generate_content.return_value.text = draft(
         7, tail["content"], "A proposta inclui risco de acidente e roubo.")
     result = ask(db, ai, "Quais custos fixos?", [HIT["document_id"]], model="flash")
@@ -274,3 +274,16 @@ def test_exhausted_budget_skips_hydrogen(monkeypatch):
     ai.models.generate_content.side_effect = slow
     assert ask(db, ai, "valor?", [HIT["document_id"]], model="gemini-helium").status == "excerpts"
     ai.models.generate_content.assert_called_once()
+
+
+def test_duplicate_context_preserves_page_and_quote():
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = [
+        HIT, dict(HIT, content=HIT["content"].replace("\n", " ")),
+        dict(HIT, page_number=53, chunk_id="outro")]
+    ai.models.generate_content.return_value.text = draft(2)
+    result = ask(db, ai, "Preço?", [HIT["document_id"]], model="flash")
+    sent = json.loads(ai.models.generate_content.call_args.kwargs["contents"])
+    assert len(sent["sources"]) == 2
+    assert result.sources[0]["page"] == 53
+    assert result.sources[0]["quotes"] == ["Custo fixo de R$ 10 por mês."]

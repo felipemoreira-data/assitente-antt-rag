@@ -177,3 +177,40 @@ def test_table_from_previous_list_without_second_request(ui):
     from src.generation import previous_table
     assert previous_table("Em tabela", [("Lista", prior)], []) is None
     assert previous_table("Em tabela com novos preços", [("Lista", prior)], [doc]) is None
+
+
+def test_cache_reset(ui):
+    app, _, _, ask = ui
+    enter(app)
+    for _ in range(2):
+        app.chat_input[0].set_value("O pedágio entra no piso?").run()
+    assert not app.exception and not app.error
+    assert ask.call_count == app.session_state["db"].rpc.call_count == 1
+    assert any("recuperada desta conversa" in item.value for item in app.caption)
+    next(b for b in app.button if b.label == "Nova conversa").click().run()
+    app.chat_input[0].set_value("O pedágio entra no piso?").run()
+    assert ask.call_count == 2
+
+
+def test_local_commands(ui):
+    app, _, _, ask = ui
+    enter(app)
+    for prompt in ("Olá!", "Ajuda", "Quais relatórios estão disponíveis?"):
+        app.chat_input[0].set_value(prompt).run()
+        assert not app.error and not app.exception
+    assert "Relatório 1" in app.info[-1].value
+    ask.assert_not_called()
+    app.session_state["db"].rpc.assert_not_called()
+    app.chat_input[0].set_value("Olá! O pedágio entra no piso?").run()
+    ask.assert_called_once()
+
+
+@pytest.mark.parametrize("prompt,status", [("E os variáveis?", "ok"), ("Piso?", "excerpts"),
+                                            ("Piso?", "insufficient")])
+def test_no_reuse_for_followup_or_failure(ui, prompt, status):
+    app, _, _, ask = ui
+    enter(app)
+    ask.return_value.status = status
+    for _ in range(2):
+        app.chat_input[0].set_value(prompt).run()
+    assert ask.call_count == 2
