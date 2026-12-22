@@ -57,3 +57,27 @@ def render(rows):
                 sections.append(("- " if kind == "bullet" else "") + line)
         previous = kind
     return "\n\n".join(sections)
+
+
+def local_reply(question, titles, selected):
+    command = " ".join(question.casefold().split()).rstrip("!.?")
+    if command in {"oi", "olá", "ola", "bom dia", "boa tarde", "boa noite",
+                   "ajuda", "o que você consegue fazer", "como usar"}:
+        return ("Posso consultar os relatórios selecionados, comparar metodologias e "
+                "mostrar as páginas citadas. Experimente perguntar quais custos entram no piso mínimo.")
+    if command in {"quais relatórios estão disponíveis", "listar relatórios", "acervo"}:
+        return "Relatórios disponíveis\n" + "\n".join(f"• {title}" for title in titles.values())
+    if command == "quais relatórios estão selecionados":
+        return "Relatórios selecionados\n" + "\n".join(f"• {titles[i]}" for i in selected)
+    return None
+
+
+def cached_answer(question, history):
+    # O histórico já é limitado à sessão, à seleção atual e às últimas 20 trocas.
+    query = question.strip()
+    if FOLLOW_UP.search(query):
+        return None
+    for prompt, answer in reversed(history):
+        if prompt.strip() == query:
+            return answer if answer.status == "ok" and answer.sources else None
+    return None

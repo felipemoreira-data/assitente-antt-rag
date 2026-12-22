@@ -1,5 +1,6 @@
 """Interface interna para leitura dos relatórios públicos da ANTT."""
 import logging
+from time import monotonic
 import os
 from pathlib import Path
 
@@ -7,8 +8,8 @@ import streamlit as st
 from dotenv import dotenv_values
 
 from src.config import Settings
-from src.conversation import pdf_page
-from src.generation import ask, GenerationFailure, previous_table
+from src.conversation import pdf_page, cached_answer, local_reply
+from src.generation import Answer, ask, GenerationFailure, previous_table, TABLE_REQUEST, normalize
 
 st.set_page_config(page_title="Consulta de fretes", page_icon=":material/local_shipping:",
                    layout="centered")
@@ -76,6 +77,8 @@ def show_answer(result):
             st.markdown(result.markdown)
         else:
             st.text(result.text)
+        if not result.sources:
+            return
         st.caption("Evidências" if excerpts else "Abra uma referência para conferir o trecho citado.")
         for src in result.sources:
             with st.expander(f"Fonte {src['number']} · {src['title']} · Página {src['page']}",
@@ -119,7 +122,7 @@ def main():
         if st.button("Nova conversa", icon=":material/add:"):
             state.history = []
         st.caption("A troca de atividade ou de relatórios limpa a conversa.")
-    scope = (tuple(sorted(selected)), mode)
+    scope = (tuple(sorted(selected)), mode, model, embedding, dim)
     if state.get("scope") != scope:
         state.history = []
         state.scope = scope
@@ -144,21 +147,43 @@ def main():
     if question and question.strip():
         with st.chat_message("user"):
             st.text(question)
+        started = monotonic()
+        route = "local"
+        outcome = "erro"
+        progress = st.empty()
         try:
-            result = None if post else previous_table(question, state.history, selected)
+            reply = None if post else local_reply(question, titles, selected)
+            result = Answer(status="local", text=reply, sources=[]) if reply else None
+            if not post and result is None:
+                result = previous_table(question, state.history, selected)
+                if result is None and not TABLE_REQUEST.fullmatch(normalize(question)):
+                    route = "cache"
+                    result = cached_answer(question, state.history)
             if result is None:
+                route = "rag"
                 if state.db.rpc("reserve_chat", {}).execute().data is not True:
+                    outcome = "limite"
                     st.warning("Consulta não liberada. O limite é de 10 pedidos por conta por dia (horário de Brasília).")
                     return
-                with st.spinner("Consultando relatórios e conferindo citações…"), settings.ai() as ai:
+                progress.caption("Buscando evidências nos relatórios…")
+                with settings.ai() as ai:
                     result = ask(state.db, ai, question, selected, model=model, history=tuple(state.history[-3:]),
-                                 embedding_model=embedding, dim=dim, mode="post" if post else "answer")
+                                 embedding_model=embedding, dim=dim, mode="post" if post else "answer",
+                                 progress=progress.caption)
+            outcome = "ajuda" if reply else result.status
         except GenerationFailure as exc:
             st.error(str(exc))
             return
         except Exception:
             st.error("Consulta interrompida. Tente novamente em instantes.")
             return
+        finally:
+            progress.empty()
+            logging.getLogger("src.generation").info(
+                "etapa=consulta rota=%s resultado=%s duracao_ms=%d",
+                route, outcome, round((monotonic()-started)*1000))
+        if route == "cache":
+            st.caption("Resposta recuperada desta conversa.")
         state.history = (state.history + [(question, result)])[-20:]
         show_answer(result)
 

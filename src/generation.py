@@ -64,7 +64,7 @@ class Draft(BaseModel):
 
 
 class Answer(BaseModel):
-    status: Literal["ok", "insufficient", "unverified", "excerpts"]
+    status: Literal["ok", "local", "insufficient", "unverified", "excerpts"]
     text: str
     sources: list[dict]
     markdown: str = ""
@@ -173,7 +173,7 @@ class GenerationFailure(Exception):
     """Mensagem segura para exibição na interface."""
 
 
-def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mode="answer", history=()):
+def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mode="answer", history=(), progress=None):
     if mode not in MODES or not model:
         raise ValueError("Confira o modo e o modelo de geração")
     start = monotonic()
@@ -184,6 +184,13 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
     log.info("etapa=busca duracao_ms=%d trechos=%d", round((monotonic()-start)*1000), len(hits))
     if not hits:
         return abstain()
+    # Preserve ordem e proveniência. Nunca combine páginas, relatórios ou tipos distintos.
+    unique = {}
+    for hit in hits:
+        key = (hit["document_id"], hit["page_number"], hit.get("content_type", "text"),
+               normalize(hit["content"]))
+        unique.setdefault(key, hit)
+    hits = list(unique.values())
     context = [dict(source=i, title=h["document_title"], page=h["page_number"],
                     kind=h.get("content_type", "text"), position=h.get("chunk_index"),
                     content=normalize(h["content"])) for i, h in enumerate(hits, 1)]
@@ -195,6 +202,9 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
     timeout_message = ("O tempo de espera pela resposta do Gemini terminou. "
                        "Confira abaixo os trechos encontrados nos relatórios.")
     for index, current in enumerate(models):
+        if progress:
+            progress("Tentando o modelo reserva…" if index else
+                     f"Preparando a resposta com {len(hits)} trecho(s) recuperado(s)…")
         started = monotonic()
         remaining = int((deadline - started) * 1000)
         if remaining < 1000:
