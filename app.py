@@ -1,12 +1,12 @@
 """Interface interna para leitura dos relatórios públicos da ANTT."""
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import streamlit as st
 from dotenv import dotenv_values
 
 from src.config import Settings
+from src.conversation import pdf_page
 from src.generation import ask, GenerationFailure
 
 st.set_page_config(page_title="Consulta de fretes", page_icon=":material/local_shipping:",
@@ -74,15 +74,16 @@ def show_answer(result):
             st.markdown(result.markdown)
         else:
             st.text(result.text)
-        with st.expander(f"Conferir fontes ({len(result.sources)})", expanded=excerpts):
-            for src in result.sources:
-                st.text(f"[{src['number']}] {src['title']} · Página {src['page']}")
+        st.caption("Evidências" if excerpts else "Abra uma referência para conferir o trecho citado.")
+        for src in result.sources:
+            with st.expander(f"Fonte {src['number']} · {src['title']} · Página {src['page']}",
+                             expanded=excerpts and src["number"] == 1):
+                st.text(f"Página {src['page']}")
                 for quote in src["quotes"]:
                     st.text(f"“{quote}”")
-                url = urlsplit(src["url"])
-                if url.scheme == "https" and url.netloc == "www.gov.br":
-                    st.link_button("Abrir página no PDF", url._replace(
-                        fragment=f"page={src['page']}").geturl())
+                url = pdf_page(src)
+                if url:
+                    st.link_button("Abrir página no PDF", url)
 
 
 def main():

@@ -139,6 +139,8 @@ def test_bounded_memory_and_topic_change():
     history = [("antiga", ok), ("x" * 900, ok), ("ignorar", verify("{}", [HIT])), ("última", ok)]
     query, recent = contextualize("Quanto custa o diesel?", history)
     assert query == "Quanto custa o diesel?"
+    assert recent == []
+    _, recent = contextualize("E o terceiro item?", history)
     assert [t["question"] for t in recent] == ["x" * 400, "última"]
     assert len(contextualize("E " + "a" * 1998, history)[0]) == 2000
     assert "última" in contextualize("Como é calculado?", history)[0]
@@ -197,3 +199,21 @@ def test_generation_timeout_preserves_sources(failure, caplog):
     assert result.sources[0]["url"] == HIT["source_url"]
     assert "duracao_ms=" in caplog.text and "privad" not in caplog.text
     assert ai.models.generate_content.call_count == db.rpc.call_count == 1
+
+
+def test_heading_and_pdf_links_only_in_verified_markdown():
+    raw = json.loads(draft())
+    raw["blocks"][0]["label"] = "Custos fixos"
+    answer = verify(json.dumps(raw), [HIT])
+    assert answer.markdown.startswith("#### Custos fixos")
+    assert "[1](https://www.gov.br/antt/a.pdf#page=15)" in answer.markdown
+    assert "[1]" in answer.text and "https" not in answer.text
+    unsafe = verify(draft(), [dict(HIT, source_url="https://www.gov.br.example.org/doc")])
+    assert "https" not in unsafe.markdown
+
+
+def test_follow_up_table_and_topic_switch():
+    from src.conversation import contextualize
+    history = [("Quais custos fixos?", verify(draft(), [HIT]))]
+    assert "custos fixos" in contextualize("Em tabela, por favor", history)[0]
+    assert contextualize("Quanto custa o diesel?", history)[1] == []

@@ -131,3 +131,17 @@ def test_session_context_and_markdown(ui):
     assert not ask.call_args.kwargs["history"]
     app.multiselect[0].set_value([]).run()
     assert not app.session_state["history"]
+
+
+def test_separate_evidence_panels(ui):
+    app, _, _, ask = ui
+    ask.return_value.sources.append(dict(number=2, title="Relatório 2", page=23,
+                                         quotes=["Tributos"], url="https://www.gov.br/b.pdf"))
+    enter(app)
+    app.chat_input[0].set_value("Quais custos?").run()
+    assert not app.exception
+    assert len(app.expander) == 2
+    for panel, page, excerpt in zip(app.expander, (12, 23), ("Frete", "Tributos")):
+        assert f"Página {page}" in panel.label
+        assert excerpt in panel.text[-1].value
+        assert panel.get("link_button")[0].proto.url.endswith(f"#page={page}")
