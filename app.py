@@ -70,6 +70,8 @@ def show_answer(result):
         if result.status not in ("ok", "excerpts"):
             st.info(result.text)
             return
+        if result.notice:
+            st.info(result.notice)
         excerpts = result.status == "excerpts"
         if excerpts:
             st.warning(result.text)
@@ -172,9 +174,12 @@ def main():
     try:
         reply = None if post else local_reply(question, titles, selected)
         result = Answer(status="local", text=reply, sources=[]) if reply else None
+        backup = None
         if not post and result is None:
             result = previous_table(question, state.history, selected)
-            if result is None and not TABLE_REQUEST.fullmatch(normalize(question)):
+            if result is None and TABLE_REQUEST.fullmatch(normalize(question)):
+                backup = previous_table("Em tabela", state.history, selected)
+            elif result is None:
                 route = "cache"
                 result = cached_answer(question, state.history)
         if result is None:
@@ -194,6 +199,11 @@ def main():
                              progress=progress.caption, groq_key=groq_key)
         else:
             show_balance(balance)
+        if result.status != "ok" and backup is not None and backup.status == "ok":
+            route = "tabela_recuperada"
+            result = backup.model_copy(update={"notice": (
+                "Organizei a lista anterior com as fontes originais. "
+                "Não consegui acrescentar novas explicações.")})
         outcome = "ajuda" if reply else result.status
     except GenerationFailure as exc:
         st.error(str(exc))

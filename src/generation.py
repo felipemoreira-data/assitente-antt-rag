@@ -78,6 +78,7 @@ class Answer(BaseModel):
     markdown: str = ""
     bullets: list[Block] = []
     item_labels: list[str] = []
+    notice: str = ""
 
 
 def abstain(invalid=False):
@@ -166,6 +167,10 @@ TABLE_REQUEST = re.compile(
 def previous_table(question, history, documents):
     if not history or not TABLE_REQUEST.fullmatch(normalize(question)):
         return None
+    # Permitir nova tentativa após uma reformatação que falhou.
+    if (len(history) > 1 and history[-1][1].status in ("excerpts", "insufficient", "unverified")
+            and TABLE_REQUEST.fullmatch(normalize(history[-1][0]))):
+        history = history[:-1]
     prior = history[-1][1]
     if prior.status != "ok" or not prior.bullets or not all(b.label for b in prior.bullets):
         return None

@@ -258,3 +258,30 @@ def test_quota_display(ui):
     app.chat_input[0].set_value("Diesel?").run()
     assert app.sidebar.metric[0].value == "0 de 50" and app.warning
     ask.assert_called_once()
+
+
+@pytest.mark.parametrize("status", ["excerpts", "insufficient", "unverified"])
+def test_table_survives_failed_explanation(ui, status):
+    import json
+    from src.generation import verify
+    from src.conversation import referenced_label
+    from diagnostics.groq_benchmark import TABLE
+
+    app, _, docs, ask = ui
+    hit = dict(document_id=docs.data[0]["id"], chunk_id="1", document_title="Relatório 1",
+               page_number=53, source_url="https://www.gov.br/a.pdf", content="Trecho literal")
+    labels = [f"Item {i}" for i in range(7)] + ["Adicional de cargas perigosas"]
+    blocks = [dict(kind="bullet", label=name, text=name,
+                   evidence=[dict(source=1, quote="Trecho literal")]) for name in labels]
+    prior = verify(json.dumps(dict(blocks=blocks)), [hit])
+    ask.side_effect = [prior, Answer(status=status, text="Falha", sources=[])]
+    enter(app)
+    app.chat_input[0].set_value("Liste os componentes").run()
+    app.chat_input[0].set_value(TABLE).run()
+    assert not app.exception and ask.call_count == 2
+    history = app.session_state["history"]
+    table = history[-1][1]
+    assert table.markdown.count("#page=53") == 8
+    assert table.sources == prior.sources
+    assert "novas explicações" in app.info[-1].value
+    assert referenced_label("Explique melhor o último componente.", history) == labels[-1]
