@@ -39,7 +39,10 @@ def prioritize_list(db, question, hits):
     if not re.search(r"\b(componentes|elementos|itens|liste|enumere|tópicos|parcelas)\b", question, re.I):
         return hits
     marker = re.compile(r"^\s*(?:[ivxl]+|\d{1,2}|[a-z])\)", re.M | re.I)
+    requested = report_numbers(question)
     for head in hits:
+        if requested and not requested.intersection(report_numbers(head["document_title"])):
+            continue
         pos = head.get("chunk_index")
         text = head["content"].rstrip()
         if (head.get("content_type", "text") != "text" or not isinstance(pos, int)
@@ -62,3 +65,45 @@ def prioritize_list(db, question, hits):
             tail = dict(head, chunk_id=rows[0]["id"], content=rows[0]["content"], chunk_index=pos+1)
         return [head, tail] + [h for h in hits if h is not head and h is not tail][:10]
     return hits
+
+
+_REPORT = re.compile(r"\b(?:relatórios?(?: técnicos?)?|rts?)\s*(?:n[º°.]?\s*)?(\d+(?:(?:,\s*| e )\d+)*)\b", re.I)
+_PROJECT = 'PROJETO: REVISÃO DE METODOLOGIA DE DEFINIÇÃO, MONITORAMENTO E ATUALIZAÇÃO DE DADOS E INFORMAÇÕES COM VISTAS À IMPLEMENTAÇÃO DA POLÍTICA NACIONAL DE PISOS MÍNIMOS DO TRANSPORTE RODOVIÁRIO DE CARGAS E À ADEQUAÇÃO DA TABELA DE FRETES '
+
+
+def compact_header(question, content):
+    """Remove apenas o prefixo institucional conhecido. Conserva grupo, produto e data."""
+    if re.search(r"projeto|título|cabeçalho|objeto do estudo", question, re.I):
+        return content
+    return content.removeprefix(_PROJECT)
+
+
+def report_numbers(question):
+    return {int(n) for group in _REPORT.findall(question) for n in re.findall(r"\d+", group)}
+
+
+def rank_context(question, hits):
+    """Reordena os candidatos, mantendo a ordem da busca híbrida nos empates."""
+    requested = report_numbers(question)
+    references = set(re.findall(r"\b\d[\d.]+/\d{4}\b|\b[A-Z]{2,8}\b", question)) - {"RT", "ANTT"}
+    terms = set(re.findall(r"\w{5,}", _REPORT.sub("", question).casefold()))
+    terms -= {"quais", "sobre", "liste", "explique", "compare", "tópicos", "apresente"}
+
+    def score(hit):
+        title = _REPORT.search(hit["document_title"])
+        target = bool(title and int(title[1]) in requested)
+        text = hit["content"]
+        index = len(re.findall(r"\.{5,}\s*\d+", text)) >= 2
+        exact = len(references.intersection(re.findall(r"\b\d[\d.]+/\d{4}\b|\b[A-Z]{2,8}\b", text)))
+        matches = len(terms.intersection(re.findall(r"\w+", text.casefold())))
+        return target, not index, exact, min(matches, 3)
+
+    ordered = sorted(hits, key=score, reverse=True)
+    if len(requested) > 1 or re.search(r"\b(compar\w*|diferenças?|entre os relatórios)\b", question, re.I):
+        seen, first, rest = set(), [], []
+        for hit in ordered:
+            doc = hit["document_id"]
+            (rest if doc in seen else first).append(hit)
+            seen.add(doc)
+        return first + rest
+    return ordered

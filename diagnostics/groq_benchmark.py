@@ -41,7 +41,7 @@ def sample(client, model):
         for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
             result[key] = body.get("usage", {}).get(key)
         answer = verify(body["choices"][0]["message"]["content"], HITS)
-        table = previous_table(TABLE, [(QUESTION, answer)], ["rt1"])
+        table = previous_table("Em tabela", [(QUESTION, answer)], ["rt1"])
         labels = [b.label for b in answer.bullets]
         result.update(status=answer.status, items=len(labels), table=bool(table and table.status == "ok"))
         if answer.status == "ok":

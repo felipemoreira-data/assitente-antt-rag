@@ -378,6 +378,7 @@ def test_rt1_complete_list_under_groq_limit(monkeypatch, tail_in_search):
     result = ask(db, Mock(), QUESTION, ["rt1"], model="gemini-helium", groq_key="test")
     assert len(result.bullets) == 8
     assert db.table.call_count == int(not tail_in_search)
-    table = previous_table(TABLE, [(QUESTION, result)], ["rt1"])
+    assert previous_table(TABLE, [(QUESTION, result)], ["rt1"]) is None
+    table = previous_table("Em tabela", [(QUESTION, result)], ["rt1"])
     assert "roubo" in table.markdown and "cargas perigosas" in table.markdown
     assert len(table.sources) == 2
