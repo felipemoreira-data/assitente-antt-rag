@@ -145,3 +145,35 @@ def test_separate_evidence_panels(ui):
         assert f"Página {page}" in panel.label
         assert excerpt in panel.text[-1].value
         assert panel.get("link_button")[0].proto.url.endswith(f"#page={page}")
+
+
+def test_table_from_previous_list_without_second_request(ui):
+    import json
+    from src.generation import verify
+
+    app, _, docs, ask = ui
+    doc = docs.data[0]["id"]
+    hits = [dict(document_id=doc, chunk_id=str(i), document_title="Relatório 1",
+                 page_number=i, source_url="https://www.gov.br/a.pdf", content="Trecho literal")
+            for i in (16, 53)]
+    blocks = [dict(text="Introdução", evidence=[dict(source=1, quote="Trecho literal")])]
+    blocks.extend(dict(kind="bullet", label=f"Item {i}", text=f"Descrição {i}",
+                       evidence=[dict(source=2, quote="Trecho literal")]) for i in range(8))
+    prior = verify(json.dumps(dict(blocks=blocks)), hits)
+    ask.return_value = prior
+    enter(app)
+    app.chat_input[0].set_value("Liste os componentes").run()
+    db = app.session_state["db"]
+    calls = db.rpc.call_count
+    app.chat_input[0].set_value("Organize esses componentes em uma tabela, explicando brevemente cada um.").run()
+    assert not app.exception
+    assert db.rpc.call_count == calls
+    ask.assert_called_once()
+    table = app.session_state["history"][-1][1]
+    assert table.markdown.count("| Item ") == 9
+    assert table.markdown.count("#page=53") == 8
+    assert len(table.sources) == 1 and table.sources[0]["number"] == 1
+    assert "Introdução" not in table.text
+    from src.generation import previous_table
+    assert previous_table("Em tabela", [("Lista", prior)], []) is None
+    assert previous_table("Em tabela com novos preços", [("Lista", prior)], [doc]) is None
