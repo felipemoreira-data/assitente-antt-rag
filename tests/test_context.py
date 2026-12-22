@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from src.retrieval import compact_header, rank_context
@@ -70,3 +72,52 @@ def test_distinguish_reports_with_same_page():
     from src.scope import select_scope
     other = dict(HITS[0], document_id="rt2", content="Metodologia original")
     assert other not in select_scope(QUESTION, [other, *HITS])
+
+
+def test_no_opposite_method_when_only_wrong_evidence_available():
+    from diagnostics.groq_benchmark import HITS, QUESTION
+    from src.scope import select_scope
+    old = dict(HITS[0], page_number=16, content="Resolução ANTT nº 5.820/2018")
+    assert select_scope(QUESTION, [old]) == []
+    assert select_scope("Quais itens da metodologia original?", HITS) == []
+
+
+def test_explicit_reports_apply_even_without_methodology():
+    from diagnostics.groq_benchmark import HITS
+    from src.scope import select_scope
+    second = dict(HITS[0], document_id="rt2", document_title="Relatório Técnico 2")
+    assert select_scope("Detalhe o RT 2", [*HITS, second]) == [second]
+    assert select_scope("Compare os RTs 1 e 7", [second, *HITS]) == HITS
+
+
+def test_table_followup_keeps_proposal_across_turns(monkeypatch):
+    from unittest.mock import Mock
+    from diagnostics.groq_benchmark import HITS, QUESTION, TABLE
+    from src import generation
+    old = dict(HITS[0], page_number=16, content="Tabela 2 - Composição dos custos")
+    monkeypatch.setattr(generation, "retrieve", lambda *a, **kw: [old, *HITS])
+    ai = Mock()
+    ai.models.generate_content.return_value.text = "{}"
+    ok = Mock(status="ok", text="Lista")
+    history = [(QUESTION, ok)]
+    for prompt in (TABLE, "Explique melhor esses componentes."):
+        generation.ask(None, ai, prompt, ["rt1"], model="test", history=history)
+        payload = json.loads(ai.models.generate_content.call_args.kwargs["contents"])
+        assert {s["page"] for s in payload["sources"]} == {53}
+        assert "Escopo metodológico solicitado: proposta" in payload["question"]
+        history.append((prompt, ok))
+
+
+def test_followup_switches_report_without_carrying_over_previous_scope(monkeypatch):
+    from unittest.mock import Mock
+    from diagnostics.groq_benchmark import HITS, QUESTION
+    from src import generation
+    second = dict(HITS[0], document_id="rt2", document_title="Relatório Técnico 2",
+                  content="Estrutura original do segundo relatório.")
+    monkeypatch.setattr(generation, "retrieve", lambda *a, **kw: [*HITS, second])
+    ai = Mock()
+    ai.models.generate_content.return_value.text = "{}"
+    generation.ask(None, ai, "E no RT 2?", ["rt1", "rt2"], model="test",
+                   history=[(QUESTION, Mock(status="ok", text="Lista"))])
+    payload = json.loads(ai.models.generate_content.call_args.kwargs["contents"])
+    assert [s["title"] for s in payload["sources"]] == ["Relatório Técnico 2"]

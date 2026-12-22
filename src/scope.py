@@ -33,18 +33,18 @@ def intent(question):
 def select_scope(question, hits):
     """Usar a página como contexto, sem modificar texto, posição ou citações."""
     scope = intent(question)
-    if len(report_numbers(question)) > 1 or scope not in ("proposta", "analisada", "comparação"):
+    requested = report_numbers(question)
+    if requested:
+        hits = [h for h in hits if requested.intersection(report_numbers(h["document_title"]))]
+    if len(requested) > 1 or scope not in ("proposta", "analisada", "comparação"):
         return hits
     pages = {}
     for h in hits:
         pages.setdefault((h["document_id"], h["page_number"]), []).append(h)
     proposed, original, other = [], [], []
-    requested = report_numbers(question)
     norms = set(NORM.findall(question))
     for group in pages.values():
         text = " ".join(" ".join(h["content"].split()) for h in group)
-        if requested and not requested.intersection(report_numbers(group[0]["document_title"])):
-            continue
         if PROPOSAL.search(text):
             proposed.extend(group)
         elif (set(NORM.findall(text)) & norms if norms else BASELINE.search(text)):
@@ -62,9 +62,13 @@ def select_scope(question, hits):
             return proposed[:2] + original[:2] + proposed[2:] + original[2:] + other
         return hits
     if scope == "analisada":
-        return original + other if original or norms else other + proposed
+        return original + other
     if not proposed:
-        return other + original
+        return other
+    if LIST.search(question) and EXPLAIN.search(question):
+        # Preservar definições de apoio sem importar outra enumeração sem escopo.
+        other = [h for h in other if len(ENUM.findall(h["content"])) < 2
+                 and not re.search(r"(?im)^\s*tabela\s+\d+", h["content"])]
     if LIST.search(question) and not EXPLAIN.search(question):
         # Uma enumeração explícita evita incorporar uma segunda lista sem escopo identificado.
         if any(len(ENUM.findall(h["content"])) >= 2 for h in proposed):
