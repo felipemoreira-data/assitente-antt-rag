@@ -9,6 +9,10 @@ from src.config import Settings
 from src.generation import Answer
 
 
+def reservations(rpc):
+    return sum(c.args[0] == "reserve_chat" for c in rpc.call_args_list)
+
+
 @pytest.fixture
 def ui(monkeypatch):
     db = Mock()
@@ -90,7 +94,7 @@ def test_chat_denied(ui, result):
     rpc = app.session_state["db"].rpc
     rpc.return_value.execute.return_value.data = result
     app.chat_input[0].set_value("Preço?").run()
-    rpc.assert_called_once_with("reserve_chat", {})
+    assert reservations(rpc) == 1
     assert app.warning and not app.exception
     ask.assert_not_called()
 
@@ -112,7 +116,7 @@ def test_excerpts(ui):
     app.chat_input[0].set_value("Preço?").run()
     assert app.warning and app.expander and not app.exception
     assert any("Página 12" in t.value for t in app.text)
-    assert app.session_state["db"].rpc.call_count == 1
+    assert reservations(app.session_state["db"].rpc) == 1
 
 
 def test_session_context_and_markdown(ui):
@@ -164,10 +168,10 @@ def test_table_from_previous_list_without_second_request(ui):
     enter(app)
     app.chat_input[0].set_value("Liste os componentes").run()
     db = app.session_state["db"]
-    calls = db.rpc.call_count
+    calls = reservations(db.rpc)
     app.chat_input[0].set_value("Organize esses componentes em uma tabela, explicando brevemente cada um.").run()
     assert not app.exception
-    assert db.rpc.call_count == calls
+    assert reservations(db.rpc) == calls
     ask.assert_called_once()
     table = app.session_state["history"][-1][1]
     assert table.markdown.count("| Item ") == 9
@@ -185,7 +189,7 @@ def test_cache_reset(ui):
     for _ in range(2):
         app.chat_input[0].set_value("O pedágio entra no piso?").run()
     assert not app.exception and not app.error
-    assert ask.call_count == app.session_state["db"].rpc.call_count == 1
+    assert ask.call_count == reservations(app.session_state["db"].rpc) == 1
     assert any("recuperada desta conversa" in item.value for item in app.caption)
     next(b for b in app.button if b.label == "Nova conversa").click().run()
     app.chat_input[0].set_value("O pedágio entra no piso?").run()
@@ -200,7 +204,7 @@ def test_local_commands(ui):
         assert not app.error and not app.exception
     assert "Relatório 1" in app.info[-1].value
     ask.assert_not_called()
-    app.session_state["db"].rpc.assert_not_called()
+    assert reservations(app.session_state["db"].rpc) == 0
     app.chat_input[0].set_value("Olá! O pedágio entra no piso?").run()
     ask.assert_called_once()
 
@@ -223,3 +227,34 @@ def test_groq_secret(ui):
     app.chat_input[0].set_value("Como funciona o piso?").run()
     assert ask.call_args.kwargs["groq_key"] == "mock-groq"
     assert any("Groq" in c.value for c in app.caption)
+
+
+def test_quota_display(ui):
+    app, _, _, ask = ui
+    enter(app)
+    rpc = app.session_state["db"].rpc
+    remaining = 40
+
+    def respond(name, params):
+        nonlocal remaining
+        if name == "reserve_chat":
+            if remaining == 0:
+                return mock_result(False)
+            remaining -= 1
+            return mock_result(True)
+        assert name == "chat_remaining"
+        return mock_result(remaining)
+
+    def mock_result(value):
+        result = Mock()
+        result.execute.return_value.data = value
+        return result
+
+    rpc.side_effect = respond
+    for prompt, expected in [("Olá", 40), ("Pedágio?", 39), ("Pedágio?", 39)]:
+        app.chat_input[0].set_value(prompt).run()
+        assert app.sidebar.metric[0].value == f"{expected} de 50"
+    remaining = 0
+    app.chat_input[0].set_value("Diesel?").run()
+    assert app.sidebar.metric[0].value == "0 de 50" and app.warning
+    ask.assert_called_once()
