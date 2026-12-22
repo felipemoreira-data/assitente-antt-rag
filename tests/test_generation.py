@@ -382,3 +382,35 @@ def test_rt1_complete_list_under_groq_limit(monkeypatch, tail_in_search):
     table = previous_table("Em tabela", [(QUESTION, result)], ["rt1"])
     assert "roubo" in table.markdown and "cargas perigosas" in table.markdown
     assert len(table.sources) == 2
+
+
+def test_last_component_after_long_table(monkeypatch):
+    from diagnostics.groq_benchmark import QUESTION, TABLE
+    from src import generation
+    from src.conversation import referenced_label, cached_answer
+    labels = [f"Componente {n}" for n in range(1, 8)] + ["Adicional de cargas perigosas (Cper)"]
+    blocks = [dict(kind="bullet", label=name, text="Detalhamento do custo. " * 7,
+                   evidence=[dict(source=1, quote="Custo fixo")]) for name in labels]
+    prior = verify(json.dumps(dict(blocks=blocks)), [HIT])
+    history = [(QUESTION, prior)]
+    table = generation.previous_table(TABLE, history, [HIT["document_id"]])
+    assert labels[-1] not in table.text[:800]
+    history.append((TABLE, table))
+    assert referenced_label("A segunda linha?", history) == labels[1]
+    assert referenced_label("Item 9", history) == ""
+    assert referenced_label("O primeiro item e o último componente?", history) == ""
+    assert referenced_label("Detalhe o item 1.2", history) == ""
+    assert referenced_label("Explique o oitavo componente", history[:1]) == labels[-1]
+    assert cached_answer("Último componente?", [("Último componente?", table)]) is None
+    retrieve = Mock(return_value=[dict(HIT, document_title="Relatório Técnico 1",
+                                       content="Adicional de cargas perigosas aplicado à carga perigosa.")])
+    monkeypatch.setattr(generation, "retrieve", retrieve)
+    ai = Mock()
+    ai.models.generate_content.return_value.text = draft(quote="Adicional de cargas perigosas",
+                                                         text="Aplica-se à carga perigosa.")
+    result = ask(None, ai, "Explique melhor o último componente.", [HIT["document_id"]],
+                 history=history, model="test")
+    query = retrieve.call_args.args[1]
+    assert query.startswith(labels[-1]) and "RT 1" in query and "metodologia proposta" in query
+    assert labels[-1] in json.loads(ai.models.generate_content.call_args.kwargs["contents"])["question"]
+    assert result.status == "ok"

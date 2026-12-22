@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from . import groq_api
 from .scope import intent, select_scope, repeated_detail
-from .conversation import contextualize, pdf_page, render
+from .conversation import contextualize, pdf_page, render, referenced_label
 from .retrieval import retrieve, prioritize_list, rank_context, compact_header, report_numbers
 
 SYSTEM = """Escreva em português brasileiro. Use exclusivamente os trechos fornecidos.
@@ -77,6 +77,7 @@ class Answer(BaseModel):
     sources: list[dict]
     markdown: str = ""
     bullets: list[Block] = []
+    item_labels: list[str] = []
 
 
 def abstain(invalid=False):
@@ -150,7 +151,8 @@ def verify(raw, hits):
         rows.append((kind, heading, text, refs))
         plain_refs = " ".join(labels)
         lines.append(" ".join(filter(None, (heading, text, plain_refs))))
-    return Answer(status="ok", text="\n\n".join(lines), sources=list(sources.values()), markdown=render(rows), bullets=bullets)
+    return Answer(status="ok", text="\n\n".join(lines), sources=list(sources.values()), markdown=render(rows), bullets=bullets,
+                  item_labels=[label for kind, label, _, _ in rows if kind in ("bullet", "row")])
 
 
 TABLE_REQUEST = re.compile(
@@ -235,6 +237,18 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
             focus = anchor + " " + question
         elif not report_numbers(question) and len(report_numbers(anchor)) == 1:
             focus = question + f" Relatório Técnico {next(iter(report_numbers(anchor)))}"
+    label = referenced_label(question, history) if mode == "answer" and recent else ""
+    if label and not report_numbers(question):
+        # A linha pode estar além do limite de texto do histórico. Buscar pelo nome
+        # do item e manter a exigência de evidências recuperadas nesta consulta.
+        reports = sorted(report_numbers(focus))
+        scope = intent(focus)
+        prefix = " ".join(f"RT {n}" for n in reports)
+        if scope in ("proposta", "analisada"):
+            prefix += f" metodologia {scope}"
+        query = f"{label} {prefix} {question}"[:2000]
+        question = f"{question}\nItem referido na resposta anterior: {label}"
+        focus = f"{prefix} {question}".strip()
     if recent and TABLE_REQUEST.fullmatch(normalize(question)) and "explicando" in question.casefold():
         query = (query + " definição função cálculo parâmetros")[:2000]
     hits = retrieve(db, query, documents, ai=ai if embedding_model else None,
