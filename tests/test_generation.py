@@ -414,3 +414,36 @@ def test_last_component_after_long_table(monkeypatch):
     assert query.startswith(labels[-1]) and "RT 1" in query and "metodologia proposta" in query
     assert labels[-1] in json.loads(ai.models.generate_content.call_args.kwargs["contents"])["question"]
     assert result.status == "ok"
+
+
+def test_definition_beats_classification(monkeypatch):
+    from diagnostics.groq_benchmark import QUESTION, TABLE
+    from src import generation
+    label = "Custo adicional de cargas perigosas (Cper)"
+    prior = generation.Answer(status="ok", text="Tabela", sources=[], item_labels=[label])
+    history = [(QUESTION, prior), (TABLE, prior)]
+    wrong = dict(HIT, document_title="Relatório Técnico 1", content="Cargas perigosas. Classe 1 Explosivos.")
+    monkeypatch.setattr(generation, "retrieve", lambda *a, **kw: [wrong])
+    definition = "O custo adicional de carga perigosa equivale às despesas necessárias para adequar o transportador"
+    db = Mock()
+    builder = db.table().select().in_().eq()
+    builder.filter().order().limit().execute.return_value.data = [
+        dict(chunk_id="def", document_id=HIT["document_id"], page_number=57, chunk_index=0,
+             content_type="text", content=definition,
+             documents=dict(title=wrong["document_title"], source_url=HIT["source_url"]))]
+    builder.filter.reset_mock()
+    ai = Mock()
+    ai.models.generate_content.return_value.text = draft(quote=definition, text=definition)
+    result = ask(db, ai, "Explique melhor o último componente.", [HIT["document_id"]],
+                 history=history, model="test")
+    builder.filter.assert_called_once_with("search_vector", "plfts(portuguese)", "Custo adicional cargas perigosas")
+    payload = json.loads(ai.models.generate_content.call_args.kwargs["contents"])
+    assert [s["page"] for s in payload["sources"]] == [57]
+    assert result.sources[0]["page"] == 57
+
+
+def test_item_search_failure_preserves_hybrid_hits():
+    from src.retrieval import item_context
+    db = Mock()
+    db.table.side_effect = httpx.ReadTimeout("timeout")
+    assert item_context(db, "Custo de depreciação", [HIT["document_id"]], [HIT]) == [HIT]

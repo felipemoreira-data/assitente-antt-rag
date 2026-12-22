@@ -107,3 +107,37 @@ def rank_context(question, hits):
             seen.add(doc)
         return first + rest
     return ordered
+
+
+def item_context(db, label, documents, hits):
+    """Complementa o ranking híbrido com termos obrigatórios do item citado."""
+    words = re.findall(r"[^\W\d_]+", re.sub(r"\([^()]*\)", "", label))
+    terms = " ".join(w for w in words if len(w) > 2 and w.lower() not in {"dos", "das"})
+    if not db or not documents or len(terms.split()) < 2:
+        return hits
+    try:
+        rows = (db.table("chunks")
+                .select("chunk_id:id,document_id,page_number,chunk_index,content_type,content,documents(title,source_url)")
+                .in_("document_id", list(documents)).eq("content_type", "text")
+                .filter("search_vector", "plfts(portuguese)", terms)
+                .order("page_number").limit(12).execute().data)
+    except (APIError, httpx.HTTPError):
+        logging.getLogger(__name__).warning("etapa=busca_item resultado=indisponivel")
+        return hits
+    if not rows:
+        return hits
+    definitions = re.compile(r"\b(?:equivale|corresponde|representa|consiste|entende-se|define-se|refere-se|compreende)\b", re.I)
+    matches = []
+    for row in rows:
+        doc = row.get("documents")
+        if doc and row["document_id"] in documents:
+            matches.append(dict(row, document_title=doc["title"], source_url=doc["source_url"]))
+    if not matches:
+        return hits
+    matches.sort(key=lambda h: bool(definitions.search(h["content"])), reverse=True)
+    # Manter os resultados da busca híbrida que tratam do componente, sem
+    # preencher o contexto com trechos que só compartilham o tema geral.
+    stems = {w.casefold().rstrip("s") for w in terms.split()}
+    related = [h for h in hits if stems <= {
+        w.casefold().rstrip("s") for w in re.findall(r"\w+", h["content"])}]
+    return matches + related
