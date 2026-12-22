@@ -85,7 +85,7 @@ def test_service_unavailable(monkeypatch, recover):
     calls = []
 
     def send(self, request, **kwargs):
-        calls.append(1)
+        calls.append(request.url.path)
         if recover and len(calls) == 2:
             return httpx.Response(200, request=request, json={
                 "candidates": [{"content": {"role": "model", "parts": [{"text": draft()}]}}]})
@@ -94,7 +94,8 @@ def test_service_unavailable(monkeypatch, recover):
 
     monkeypatch.setattr(httpx.Client, "send", send)
     with Settings("https://demo.supabase.co", "fake", "fake").ai() as ai:
-        result = ask(db, ai, "valor?", [HIT["document_id"]], model="flash")
+        result = ask(db, ai, "valor?", [HIT["document_id"]], model="gemini-helium")
+    assert "gemini-helium" in calls[0] and "gemini-4-hydrogen" in calls[1]
     assert len(calls) == 2 and db.rpc.call_count == 1
     assert result.status == ("ok" if recover else "excerpts")
     if not recover:
@@ -217,3 +218,59 @@ def test_follow_up_table_and_topic_switch():
     history = [("Quais custos fixos?", verify(draft(), [HIT]))]
     assert "custos fixos" in contextualize("Em tabela, por favor", history)[0]
     assert contextualize("Quanto custa o diesel?", history)[1] == []
+
+
+@pytest.mark.parametrize("failure", [408, 429, 500, 502, 503, 504, httpx.ReadTimeout("privado")])
+def test_shared_budget_and_single_retrieval(failure, monkeypatch, caplog):
+    from src import generation
+    caplog.set_level("INFO", logger="src.generation")
+    clock = [0]
+    monkeypatch.setattr(generation, "monotonic", lambda: clock[0])
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = [HIT]
+
+    def generate(**kwargs):
+        if kwargs["model"] == "models/gemini-helium":
+            clock[0] += 17
+            if isinstance(failure, int):
+                error = RuntimeError("privado")
+                error.code = failure
+                raise error
+            raise failure
+        return Mock(text=draft())
+
+    ai.models.generate_content.side_effect = generate
+    result = ask(db, ai, "privado", [HIT["document_id"]], model="models/gemini-helium")
+    first, second = ai.models.generate_content.call_args_list
+    assert first.kwargs["config"].http_options.timeout == 18000
+    assert second.kwargs["config"].http_options.timeout == 38000
+    assert second.kwargs["model"] == "gemini-4-hydrogen"
+    assert first.kwargs["contents"] == second.kwargs["contents"]
+    assert result.status == "ok" and db.rpc.call_count == 1
+    assert "total_ms=17000" in caplog.text and "privado" not in caplog.text
+
+
+def test_helium_success_and_invalid_backup_quotes():
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = [HIT]
+    ai.models.generate_content.return_value = Mock(text=draft())
+    assert ask(db, ai, "valor?", [HIT["document_id"]], model="gemini-helium").status == "ok"
+    ai.models.generate_content.assert_called_once()
+    ai.models.generate_content.side_effect = [TimeoutError(), Mock(text=draft(quote="inventado"))]
+    assert ask(db, ai, "valor?", [HIT["document_id"]], model="gemini-helium").status == "excerpts"
+
+
+def test_exhausted_budget_skips_hydrogen(monkeypatch):
+    from src import generation
+    clock = [0]
+    monkeypatch.setattr(generation, "monotonic", lambda: clock[0])
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = [HIT]
+
+    def slow(**kwargs):
+        clock[0] += 56
+        raise TimeoutError()
+
+    ai.models.generate_content.side_effect = slow
+    assert ask(db, ai, "valor?", [HIT["document_id"]], model="gemini-helium").status == "excerpts"
+    ai.models.generate_content.assert_called_once()

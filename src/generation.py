@@ -176,50 +176,75 @@ class GenerationFailure(Exception):
 def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mode="answer", history=()):
     if mode not in MODES or not model:
         raise ValueError("Confira o modo e o modelo de geração")
+    start = monotonic()
     query, recent = contextualize(question, history)
     hits = retrieve(db, query, documents, ai=ai if embedding_model else None,
                     model=embedding_model, dim=dim)[:12]
+    log = logging.getLogger(__name__)
+    log.info("etapa=busca duracao_ms=%d trechos=%d", round((monotonic()-start)*1000), len(hits))
     if not hits:
         return abstain()
     context = [dict(source=i, title=h["document_title"], page=h["page_number"],
                     kind=h.get("content_type", "text"), position=h.get("chunk_index"),
-                    content=unicodedata.normalize("NFC", h["content"])) for i, h in enumerate(hits, 1)]
-    started = monotonic()
-    try:
-        response = ai.models.generate_content(
-            model=model,
-            contents=json.dumps(dict(question=question, history=recent, sources=context), ensure_ascii=False),
-            config=types.GenerateContentConfig(system_instruction=SYSTEM + "\n" + MODES[mode],
-                                               response_mime_type="application/json",
-                                               response_schema=Draft, temperature=0,
-                                               http_options=types.HttpOptions(
-                                                   retry_options=types.HttpRetryOptions(
-                                                       attempts=2, http_status_codes=[503]))))
+                    content=normalize(h["content"])) for i, h in enumerate(hits, 1)]
+    payload = json.dumps(dict(question=question, history=recent, sources=context),
+                         ensure_ascii=False, separators=(",", ":"))
+    use_backup = model.removeprefix("models/") == "gemini-helium"
+    models = (model, "gemini-4-hydrogen") if use_backup else (model,)
+    deadline = start + 55
+    timeout_message = ("O tempo de espera pela resposta do Gemini terminou. "
+                       "Confira abaixo os trechos encontrados nos relatórios.")
+    for index, current in enumerate(models):
+        started = monotonic()
+        remaining = int((deadline - started) * 1000)
+        if remaining < 1000:
+            return excerpts(hits, timeout_message)
+        role = "reserva" if index else "principal"
+        timeout = min(18000, remaining) if use_backup and not index else remaining
+        try:
+            response = ai.models.generate_content(
+                model=current, contents=payload,
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM + "\n" + MODES[mode],
+                    response_mime_type="application/json", response_schema=Draft, temperature=0,
+                    http_options=types.HttpOptions(
+                        timeout=timeout, retry_options=types.HttpRetryOptions(attempts=1))))
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            code = code if isinstance(code, int) else 0
+            log.warning("etapa=geracao tipo=%s status=%d duracao_ms=%d trechos=%d modelo=%s",
+                        type(exc).__name__, code, round((monotonic()-started)*1000), len(hits), role)
+            timed_out = isinstance(exc, (TimeoutError, httpx.TimeoutException)) or code in (408, 504)
+            if timed_out or code in (429, 500, 502, 503):
+                if index + 1 < len(models):
+                    continue
+                if timed_out:
+                    return excerpts(hits, timeout_message)
+                if code != 429 or index:
+                    return excerpts(hits, "Gemini temporariamente indisponível. "
+                                    "Confira os trechos encontrados pela busca.")
+            if index:
+                return excerpts(hits, "O modelo reserva falhou. Confira os trechos encontrados.")
+            raise generation_error(code) from None
         answer = verify(response.text, hits)
+        end = monotonic()
+        log.info("etapa=geracao modelo=%s resultado=%s duracao_ms=%d total_ms=%d caracteres=%d",
+                 role, answer.status, round((end-started)*1000), round((end-start)*1000), len(payload))
         if answer.status == "unverified":
             return excerpts(hits, "Não foi possível confirmar todas as citações. "
                             "Confira os trechos originais encontrados pela busca.")
         return answer
-    except Exception as exc:
-        code = getattr(exc, "code", None)
-        code = code if isinstance(code, int) else 0
-        logging.getLogger(__name__).warning(
-            "etapa=geracao tipo=%s status=%d duracao_ms=%d trechos=%d",
-            type(exc).__name__, code, round((monotonic() - started) * 1000), len(hits))
-        if code == 503:
-            return excerpts(hits, "Gemini temporariamente indisponível. "
-                            "Confira os trechos encontrados pela busca.")
-        if isinstance(exc, (TimeoutError, httpx.TimeoutException)) or code in (408, 504):
-            return excerpts(hits, "O tempo de espera pela resposta do Gemini terminou. "
-                            "Confira abaixo os trechos encontrados nos relatórios.")
-        elif code == 429:
-            message = "O Gemini atingiu um limite de uso. Aguarde a renovação da cota antes de tentar novamente."
-        elif code == 404:
-            message = "Modelo de geração indisponível. Confira GEMINI_GENERATION_MODEL no Streamlit Secrets."
-        elif code in (401, 403):
-            message = "Acesso ao Gemini recusado. Confira a chave e as permissões do projeto."
-        elif code == 400:
-            message = "O Gemini rejeitou a solicitação. Confira a chave, o modelo e o formato da resposta."
-        else:
-            message = "Falha ao gerar ou validar a resposta. Consulte os logs do aplicativo."
-        raise GenerationFailure(message) from None
+
+
+def generation_error(code):
+    if code == 429:
+        message = "O Gemini atingiu um limite de uso. Aguarde a renovação da cota antes de tentar novamente."
+    elif code == 404:
+        message = "Modelo de geração indisponível. Confira GEMINI_GENERATION_MODEL no Streamlit Secrets."
+    elif code in (401, 403):
+        message = "Acesso ao Gemini recusado. Confira a chave e as permissões do projeto."
+    elif code == 400:
+        message = "O Gemini rejeitou a solicitação. Confira a chave, o modelo e o formato da resposta."
+    else:
+        message = "Falha ao gerar ou validar a resposta. Consulte os logs do aplicativo."
+    return GenerationFailure(message)

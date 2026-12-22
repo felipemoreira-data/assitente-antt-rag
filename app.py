@@ -1,4 +1,5 @@
 """Interface interna para leitura dos relatórios públicos da ANTT."""
+import logging
 import os
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from src.generation import ask, GenerationFailure, previous_table
 
 st.set_page_config(page_title="Consulta de fretes", page_icon=":material/local_shipping:",
                    layout="centered")
+logging.getLogger("src.generation").setLevel(logging.INFO)
 state = st.session_state
 st.caption("TRANSPORTE RODOVIÁRIO   /   ESTUDOS DE FRETE")
 st.title("Relatórios da ANTT")
