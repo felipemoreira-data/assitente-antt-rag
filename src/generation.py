@@ -11,6 +11,7 @@ from typing import Literal
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from . import groq_api
 from .conversation import contextualize, pdf_page, render
 from .retrieval import retrieve
 
@@ -173,7 +174,43 @@ class GenerationFailure(Exception):
     """Mensagem segura para exibição na interface."""
 
 
-def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mode="answer", history=(), progress=None):
+def try_groq(key, question, recent, context, hits, mode, start, progress):
+    log = logging.getLogger(__name__)
+    system = (SYSTEM + "\n" + MODES[mode] + "\nResponda somente em JSON conforme este esquema: "
+              + json.dumps(Draft.model_json_schema(), ensure_ascii=False))
+    payload, count = groq_api.fit_context(system, question, recent, context)
+    if not count:
+        log.info("etapa=geracao provedor=groq resultado=contexto_excedido")
+        return None
+    for index, name in enumerate(groq_api.MODELS):
+        remaining = start + 30 - monotonic()
+        if remaining <= 1:
+            break
+        if progress:
+            progress("Tentando Qwen…" if index else f"Preparando a resposta com {count} trechos…")
+        begin = monotonic()
+        try:
+            raw, tokens = groq_api.complete(key, name, system, payload, min(8, remaining))
+            answer = verify(raw, hits[:count])
+        except (groq_api.BudgetExceeded, httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            code = getattr(getattr(exc, "response", None), "status_code", 0)
+            log.warning("etapa=geracao provedor=groq modelo=%s status=%d tipo=%s duracao_ms=%d",
+                        name, code, type(exc).__name__, round((monotonic()-begin)*1000))
+            if code in (401, 403):
+                break
+            continue
+        end = monotonic()
+        log.info("etapa=geracao provedor=groq modelo=%s resultado=%s trechos=%d tokens=%d "
+                 "duracao_ms=%d total_ms=%d", name, answer.status, count, tokens,
+                 round((end-begin)*1000), round((end-start)*1000))
+        if answer.status == "ok" or (answer.status == "insufficient" and count == len(hits)):
+            return answer
+        if answer.status == "insufficient":
+            break
+    return None
+
+
+def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mode="answer", history=(), progress=None, groq_key=""):
     if mode not in MODES or not model:
         raise ValueError("Confira o modo e o modelo de geração")
     start = monotonic()
@@ -196,14 +233,18 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
                     content=normalize(h["content"])) for i, h in enumerate(hits, 1)]
     payload = json.dumps(dict(question=question, history=recent, sources=context),
                          ensure_ascii=False, separators=(",", ":"))
-    use_backup = model.removeprefix("models/") == "gemini-helium"
+    if groq_key:
+        result = try_groq(groq_key, question, recent, context, hits, mode, start, progress)
+        if result is not None:
+            return result
+    use_backup = not groq_key and model.removeprefix("models/") == "gemini-helium"
     models = (model, "gemini-4-hydrogen") if use_backup else (model,)
-    deadline = start + 55
+    deadline = start + (30 if groq_key else 55)
     timeout_message = ("O tempo de espera pela resposta do Gemini terminou. "
                        "Confira abaixo os trechos encontrados nos relatórios.")
     for index, current in enumerate(models):
         if progress:
-            progress("Tentando o modelo reserva…" if index else
+            progress("Tentando Gemini…" if groq_key else "Tentando o modelo reserva…" if index else
                      f"Preparando a resposta com {len(hits)} trecho(s) recuperado(s)…")
         started = monotonic()
         remaining = int((deadline - started) * 1000)
@@ -225,6 +266,8 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
             log.warning("etapa=geracao tipo=%s status=%d duracao_ms=%d trechos=%d modelo=%s",
                         type(exc).__name__, code, round((monotonic()-started)*1000), len(hits), role)
             timed_out = isinstance(exc, (TimeoutError, httpx.TimeoutException)) or code in (408, 504)
+            if groq_key:
+                return excerpts(hits, "Não foi possível gerar a resposta. Confira os trechos encontrados.")
             if timed_out or code in (429, 500, 502, 503):
                 if index + 1 < len(models):
                     continue
@@ -237,6 +280,9 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
                 return excerpts(hits, "O modelo reserva falhou. Confira os trechos encontrados.")
             raise generation_error(code) from None
         answer = verify(response.text, hits)
+        tokens = getattr(getattr(response, "usage_metadata", None), "total_token_count", None)
+        log.info("etapa=consumo provedor=gemini modelo=%s tokens=%d",
+                 current, tokens if isinstance(tokens, int) else -1)
         end = monotonic()
         log.info("etapa=geracao modelo=%s resultado=%s duracao_ms=%d total_ms=%d caracteres=%d",
                  role, answer.status, round((end-started)*1000), round((end-start)*1000), len(payload))

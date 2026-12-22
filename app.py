@@ -31,7 +31,7 @@ def configuration():
     dim = int(env.get("EMBEDDING_DIM", 768))
     if not model or dim < 1:
         raise ValueError
-    return config, model, env.get("GEMINI_EMBEDDING_MODEL") or None, dim
+    return config, model, env.get("GEMINI_EMBEDDING_MODEL") or None, dim, env.get("GROQ_API_KEY", "").strip()
 
 
 def login(settings):
@@ -93,7 +93,7 @@ def show_answer(result):
 
 def main():
     try:
-        settings, model, embedding, dim = configuration()
+        settings, model, embedding, dim, groq_key = configuration()
     except (ValueError, TypeError, AttributeError):
         st.warning("Configuração incompleta. Confira as chaves e o modelo de geração no servidor.")
         return
@@ -122,7 +122,7 @@ def main():
         if st.button("Nova conversa", icon=":material/add:"):
             state.history = []
         st.caption("A troca de atividade ou de relatórios limpa a conversa.")
-    scope = (tuple(sorted(selected)), mode, model, embedding, dim)
+    scope = (tuple(sorted(selected)), mode, model, embedding, dim, bool(groq_key))
     if state.get("scope") != scope:
         state.history = []
         state.scope = scope
@@ -131,7 +131,8 @@ def main():
     if not selected:
         st.info("Selecione ao menos um relatório na barra lateral.")
         return
-    st.caption("O Gemini recebe sua pergunta, os trechos e até três trocas recentes desta conversa. "
+    providers = "Groq e Gemini" if groq_key else "Gemini"
+    st.caption(f"{providers} podem receber sua pergunta, trechos e até três trocas recentes. "
                "Evite dados confidenciais.")
     if not state.history:
         with st.container(border=True):
@@ -169,7 +170,7 @@ def main():
                 with settings.ai() as ai:
                     result = ask(state.db, ai, question, selected, model=model, history=tuple(state.history[-3:]),
                                  embedding_model=embedding, dim=dim, mode="post" if post else "answer",
-                                 progress=progress.caption)
+                                 progress=progress.caption, groq_key=groq_key)
             outcome = "ajuda" if reply else result.status
         except GenerationFailure as exc:
             st.error(str(exc))

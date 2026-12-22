@@ -4,13 +4,13 @@
 
 ## Limite do chat
 
-Aplique `sql/006_chat_budget.sql` antes de atualizar a interface. O Supabase reserva até 10 pedidos por conta por dia, com renovação à meia-noite de Brasília. Perguntas e publicações dividem a cota. Falhas após a reserva e buscas sem evidência também contam. O contador guarda apenas UUID, data e total. Se a verificação falhar, o chat não chama o Gemini. O limite não garante disponibilidade da cota global do provedor.
+Aplique `sql/006_chat_budget.sql` antes de atualizar a interface. O Supabase reserva até 10 pedidos por conta por dia, com renovação à meia-noite de Brasília. Perguntas e publicações dividem a cota. Falhas após a reserva e buscas sem evidência também contam. O contador guarda apenas UUID, data e total. Se a verificação falhar, o chat não chama os provedores. O limite não garante disponibilidade da cota global do provedor.
 
 ## Interface Streamlit
 
 Instale as dependências conforme a seção abaixo. Configure .streamlit/secrets.toml a partir do exemplo ou use variáveis de ambiente. Defina GEMINI_GENERATION_MODEL e, para busca híbrida, o mesmo modelo e dimensão do índice. Mantenha a chave administrativa fora do servidor web. Execute `streamlit run app.py`.
 
-O acesso exige e-mail e senha do Supabase Auth e a permissão booleana app_metadata.antt_reader=true concedida por um administrador. Somente relatórios publicados aparecem. A interface guarda até 20 interações na sessão e limpa o histórico ao trocar de atividade, seleção ou sair. Até três trocas recentes com respostas validadas seguem para o Gemini, limitadas a 400 caracteres da pergunta e 800 da resposta por troca. Em perguntas de continuação detectadas por expressões em português, a busca também recebe contexto. Cada resposta precisa citar trechos recuperados na consulta atual. A aplicação não grava a conversa no banco. A resposta aparece inteira após a validação das citações. O link abre o PDF original no gov.br.
+O acesso exige e-mail e senha do Supabase Auth e a permissão booleana app_metadata.antt_reader=true concedida por um administrador. Somente relatórios publicados aparecem. A interface guarda até 20 interações na sessão e limpa o histórico ao trocar de atividade, seleção ou sair. Até três trocas recentes com respostas validadas podem seguir para os provedores de geração, limitadas a 400 caracteres da pergunta e 800 da resposta por troca. Em perguntas de continuação detectadas por expressões em português, a busca também recebe contexto. Cada resposta precisa citar trechos recuperados na consulta atual. A aplicação não grava a conversa no banco. A resposta aparece inteira após a validação das citações. O link abre o PDF original no gov.br.
 
 ## Diagnóstico com Python 3.12
 
@@ -82,3 +82,11 @@ Em caso de falha, verifique a cota e repita a execução com o mesmo modelo. O p
 Aplicar sql/005_ingestion_budget.sql antes de ativar o workflow. O GitHub agenda a execução às 09h UTC (06h de Brasília), sujeita a atrasos. Relatórios publicados são ignorados pelo agendamento. Quando o acervo estiver completo, a verificação diária continuará sem downloads dos PDFs ou chamadas ao Gemini. A execução manual continua disponível para atualizações.
 
 O contador compartilhado das execuções do Actions reserva até 900 trechos por dia do Pacífico. Há 20 segundos entre lotes. Reservas não são devolvidas em caso de falha. A contagem não representa o consumo faturado pelo Google, que pode incluir novas tentativas e consultas da aplicação. tests/budget.sql é exclusivo para banco descartável.
+
+## Geração com Groq
+
+Defina GROQ_API_KEY nos Secrets do Streamlit para ativar GPT-OSS 120B, seguido de Qwen 3.8 27B e do GEMINI_GENERATION_MODEL configurado em caso de falha. Remover GROQ_API_KEY restaura o fluxo Gemini anterior. Mantenha GEMINI_API_KEY para os embeddings e a geração de reserva.
+
+A aplicação envia perguntas, contexto recente e trechos públicos aos provedores. O orçamento estimado de 8.000 tokens por minuto é local a cada processo e modelo. Outras instâncias e os limites reais do provedor podem causar HTTP 429. A Groq recebe trechos inteiros por ordem de busca até o limite estimado e pode gerar até 2.000 tokens. O Gemini recebe a seleção original se acionado. O orçamento de tempo para a rota com Groq é de 30 segundos desde o início da busca, descontado antes de cada tentativa de geração.
+
+Para testar, selecione o Relatório 1 em uma nova conversa e peça os componentes dos custos fixos da metodologia proposta em tópicos. Confira os oito itens, as citações da página 53 e os logs etapa=geracao e etapa=consulta. Repita a pergunta para testar o cache sem nova geração.

@@ -214,3 +214,12 @@ def test_no_reuse_for_followup_or_failure(ui, prompt, status):
     for _ in range(2):
         app.chat_input[0].set_value(prompt).run()
     assert ask.call_count == 2
+
+
+def test_groq_secret(ui):
+    app, _, _, ask = ui
+    app.secrets["GROQ_API_KEY"] = "mock-groq"
+    enter(app)
+    app.chat_input[0].set_value("Como funciona o piso?").run()
+    assert ask.call_args.kwargs["groq_key"] == "mock-groq"
+    assert any("Groq" in c.value for c in app.caption)
