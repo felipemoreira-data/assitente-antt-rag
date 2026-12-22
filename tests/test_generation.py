@@ -287,3 +287,60 @@ def test_duplicate_context_preserves_page_and_quote():
     assert len(sent["sources"]) == 2
     assert result.sources[0]["page"] == 53
     assert result.sources[0]["quotes"] == ["Custo fixo de R$ 10 por mês."]
+
+
+@pytest.mark.parametrize("failures", [[], [503], [429], [401], [503, 503], ["bad"], ["bad", "bad"]])
+def test_groq_route(monkeypatch, caplog, failures):
+    from src import groq_api
+    monkeypatch.setattr(groq_api, "budget", groq_api.TokenBudget())
+    caplog.set_level("INFO", logger="src.generation")
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = [HIT]
+    ai.models.generate_content.return_value.text = draft()
+    calls = []
+
+    def post(url, **kwargs):
+        assert url == "https://api.groq.com/openai/v1/chat/completions"
+        assert kwargs["headers"]["Authorization"] == "Bearer segredo"
+        calls.append(kwargs["json"]["model"])
+        status = failures[len(calls)-1] if len(calls) <= len(failures) else 200
+        raw = draft(quote="inventado") if status == "bad" else draft()
+        return httpx.Response(200 if status == "bad" else status, request=httpx.Request("POST", url),
+                              json={"choices": [{"message": {"content": raw}}],
+                                    "usage": {"total_tokens": 2300}})
+
+    monkeypatch.setattr(httpx, "post", post)
+    answer = ask(db, ai, "privado", [HIT["document_id"]], model="gemini-helium", groq_key="segredo")
+    assert answer.status == "ok" and db.rpc.call_count == 1
+    assert calls == (["openai/gpt-oss-120b"] if failures in ([], [401])
+                     else ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"])
+    assert ai.models.generate_content.call_count == int(len(failures) == 2 or failures == [401])
+    assert "privado" not in caplog.text and "segredo" not in caplog.text
+    if not failures:
+        assert "tokens=2300" in caplog.text
+
+
+def test_groq_never_cites_omitted_sources(monkeypatch):
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = [HIT, dict(HIT, content="A"*18000)]
+    ai.models.generate_content.side_effect = TimeoutError()
+    def fake(key, model, system, payload, timeout):
+        assert len(json.loads(payload)["sources"]) == 1
+        return draft(source=2, quote="AAA"), 40
+    monkeypatch.setattr("src.groq_api.complete", fake)
+    result = ask(db, ai, "preço?", [HIT["document_id"]], model="gemini-helium", groq_key="fake")
+    assert result.status == "excerpts" and len(result.sources) == 2
+    ai.models.generate_content.assert_called_once()
+
+
+def test_groq_budget(monkeypatch):
+    from src import groq_api
+    budget = groq_api.TokenBudget()
+    monkeypatch.setattr(groq_api, "monotonic", lambda: 0)
+    entry = budget.reserve("a", 7000)
+    assert budget.reserve("a", 2000) is None
+    assert budget.reserve("b", 2000)
+    budget.settle(entry, 3000)
+    assert budget.reserve("a", 5000)
+    monkeypatch.setattr(groq_api, "monotonic", lambda: 61)
+    assert budget.reserve("a", 8000)

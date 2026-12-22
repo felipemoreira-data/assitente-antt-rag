@@ -8,6 +8,7 @@ import httpx
 
 from src.generation import SYSTEM, MODES, Draft, normalize, previous_table, verify
 from src.ingestion import REPORTS
+from src.groq_api import request_body
 
 MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b")
 QUESTION = ("Quais são os componentes dos custos fixos na metodologia proposta "
@@ -23,15 +24,9 @@ def payload(model):
     sources = [dict(source=i+1, title=h["document_title"], page=53, kind="text",
                     position=i, content=normalize(h["content"])) for i, h in enumerate(HITS)]
     system = SYSTEM + "\n" + MODES["answer"] + "\nResponda somente em JSON conforme este esquema: "
-    messages = [
-        dict(role="system", content=system + json.dumps(Draft.model_json_schema(), ensure_ascii=False)),
-        dict(role="user", content=json.dumps(dict(question=QUESTION, history=[], sources=sources),
-                                             ensure_ascii=False, separators=(",", ":")))]
-    params = dict(model=model, messages=messages, temperature=0, max_completion_tokens=3000,
-                  response_format={"type": "json_object"})
-    if model.startswith("openai/gpt-oss-"):
-        params["reasoning_effort"] = "low"
-    return params
+    return request_body(model, system + json.dumps(Draft.model_json_schema(), ensure_ascii=False),
+                        json.dumps(dict(question=QUESTION, history=[], sources=sources),
+                                   ensure_ascii=False, separators=(",", ":")))
 
 
 def sample(client, model):
