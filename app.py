@@ -7,7 +7,7 @@ from dotenv import dotenv_values
 
 from src.config import Settings
 from src.conversation import pdf_page
-from src.generation import ask, GenerationFailure
+from src.generation import ask, GenerationFailure, previous_table
 
 st.set_page_config(page_title="Consulta de fretes", page_icon=":material/local_shipping:",
                    layout="centered")
@@ -143,12 +143,14 @@ def main():
         with st.chat_message("user"):
             st.text(question)
         try:
-            if state.db.rpc("reserve_chat", {}).execute().data is not True:
-                st.warning("Consulta não liberada. O limite é de 10 pedidos por conta por dia (horário de Brasília).")
-                return
-            with st.spinner("Consultando relatórios e conferindo citações…"), settings.ai() as ai:
-                result = ask(state.db, ai, question, selected, model=model, history=tuple(state.history[-3:]),
-                             embedding_model=embedding, dim=dim, mode="post" if post else "answer")
+            result = None if post else previous_table(question, state.history, selected)
+            if result is None:
+                if state.db.rpc("reserve_chat", {}).execute().data is not True:
+                    st.warning("Consulta não liberada. O limite é de 10 pedidos por conta por dia (horário de Brasília).")
+                    return
+                with st.spinner("Consultando relatórios e conferindo citações…"), settings.ai() as ai:
+                    result = ask(state.db, ai, question, selected, model=model, history=tuple(state.history[-3:]),
+                                 embedding_model=embedding, dim=dim, mode="post" if post else "answer")
         except GenerationFailure as exc:
             st.error(str(exc))
             return

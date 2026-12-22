@@ -1,6 +1,7 @@
 """Respostas fundamentadas e rascunhos para comunicação."""
 import json
 import logging
+import re
 from time import monotonic
 import unicodedata
 
@@ -31,7 +32,9 @@ como porta-voz da ANTT. Se não puder fundamentar a resposta, retorne blocks vaz
 MODES = {"answer": """Comece pela conclusão. Para uma pergunta simples, use uma ou duas frases
 sem título. Se pedirem detalhes, explique as etapas e condições com títulos curtos
 em label de paragraph. Respeite pedidos de resumo, formato e extensão.
-Use bullet por item de lista, com label para destacar o termo principal.
+Em listas, use um bullet por item, label para o nome e text para explicar sua função
+em uma frase curta. Evite descrições genéricas repetidas. Não acrescente comparações
+ou listas de outras metodologias sem pedido explícito.
 Para comparar ou montar tabelas, use row com label e text por item.
 Diferencie a metodologia analisada da proposta do estudo e indique a qual se refere
 cada lista. Não conclua que uma regra histórica continua vigente. Em tabelas, separe
@@ -65,6 +68,7 @@ class Answer(BaseModel):
     text: str
     sources: list[dict]
     markdown: str = ""
+    bullets: list[Block] = []
 
 
 def abstain(invalid=False):
@@ -99,6 +103,7 @@ def verify(raw, hits):
     if not draft.blocks:
         return abstain()
     sources, lines, rows = {}, [], []
+    bullets = []
     for block in draft.blocks:
         text = normalize(block.text)
         heading = normalize(block.label)
@@ -108,6 +113,7 @@ def verify(raw, hits):
         if not text or any(x in (heading + " " + text).lower() for x in ("[", "]", "://", "www.")):
             return rejected("texto")
         labels = {}
+        verified = []
         for evidence in block.evidence:
             idx = evidence.source
             quote = normalize(evidence.quote)
@@ -126,14 +132,41 @@ def verify(raw, hits):
             source = sources[idx]
             if quote not in source["quotes"]:
                 source["quotes"].append(quote)
+            verified.append(Evidence(source=source["number"], quote=quote))
             label = f"[{source['number']}]"
             url = pdf_page(source)
             labels[label] = f"{label}({url})" if url else label
+        if kind == "bullet":
+            bullets.append(Block(kind=kind, label=heading, text=text, evidence=verified))
         refs = " ".join(labels.values())
         rows.append((kind, heading, text, refs))
         plain_refs = " ".join(labels)
         lines.append(" ".join(filter(None, (heading, text, plain_refs))))
-    return Answer(status="ok", text="\n\n".join(lines), sources=list(sources.values()), markdown=render(rows))
+    return Answer(status="ok", text="\n\n".join(lines), sources=list(sources.values()), markdown=render(rows), bullets=bullets)
+
+
+TABLE_REQUEST = re.compile(
+    r"(?:(?:organize|coloque|transforme|mostre|apresente|converta) "
+    r"(?:(?:esses|estes|os) (?:itens|componentes|tópicos)|isso|a lista|a resposta anterior) )?"
+    r"em (?:uma )?tabela(?:,? (?:por favor|explicando brevemente cada um))?[.!?]*",
+    re.I,
+)
+
+
+def previous_table(question, history, documents):
+    if not history or not TABLE_REQUEST.fullmatch(normalize(question)):
+        return None
+    prior = history[-1][1]
+    if prior.status != "ok" or not prior.bullets or not all(b.label for b in prior.bullets):
+        return None
+    if any(src["document_id"] not in documents for src in prior.sources):
+        return None
+    # Reuse only literal quotes already checked against the retrieved chunks.
+    hits = [dict(chunk_id=s["chunk_id"], document_id=s["document_id"],
+                 document_title=s["title"], page_number=s["page"], source_url=s["url"],
+                 content="\n".join(s["quotes"])) for s in prior.sources]
+    draft = Draft(blocks=[b.model_copy(update={"kind": "row"}) for b in prior.bullets])
+    return verify(draft.model_dump_json(), hits)
 
 
 class GenerationFailure(Exception):
