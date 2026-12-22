@@ -10,7 +10,7 @@ from typing import Literal
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from .conversation import contextualize, render
+from .conversation import contextualize, pdf_page, render
 from .retrieval import retrieve
 
 SYSTEM = """Escreva em português brasileiro. Use exclusivamente os trechos fornecidos.
@@ -24,14 +24,15 @@ A evidência deve sustentar tanto label quanto text. Cada linha precisa de evid�
 Produza uma afirmação por bloco, com uma ou mais evidências que a sustentem.
 Use o inteiro source da fonte atual, nunca a página ou position. Copie em quote
 uma passagem literal curta, sem aspas externas, reticências adicionadas ou união de trechos,
-relevante
-e contínua, incluindo contexto suficiente para conferência. Preserve datas, unidades,
+relevante e contínua, incluindo contexto suficiente para conferência. Preserve datas, unidades,
 condições e incertezas. Explique divergências entre relatórios sem inventar causas.
 Não inclua links, marcadores de citação ou colchetes no texto. Não se apresente
 como porta-voz da ANTT. Se não puder fundamentar a resposta, retorne blocks vazio."""
-MODES = {"answer": """Responda em português, começando pela conclusão. Prefira até três parágrafos curtos,
-salvo se o pedido exigir detalhes. Para enumerações, use um bullet por item.
-Para comparações ou se pedirem tabela, use uma row por item, com detalhes em text.
+MODES = {"answer": """Comece pela conclusão. Para uma pergunta simples, use uma ou duas frases
+sem título. Se pedirem detalhes, explique as etapas e condições com títulos curtos
+em label de paragraph. Respeite pedidos de resumo, formato e extensão.
+Use bullet por item de lista, com label para destacar o termo principal.
+Para comparar ou montar tabelas, use row com label e text por item.
 Diferencie a metodologia analisada da proposta do estudo e indique a qual se refere
 cada lista. Não conclua que uma regra histórica continua vigente. Em tabelas, separe
 componentes, parâmetros e unidades. Use position para ordenar trechos da mesma página.
@@ -106,7 +107,7 @@ def verify(raw, hits):
             return rejected("sem_evidencia")
         if not text or any(x in (heading + " " + text).lower() for x in ("[", "]", "://", "www.")):
             return rejected("texto")
-        labels = []
+        labels = {}
         for evidence in block.evidence:
             idx = evidence.source
             quote = normalize(evidence.quote)
@@ -126,11 +127,12 @@ def verify(raw, hits):
             if quote not in source["quotes"]:
                 source["quotes"].append(quote)
             label = f"[{source['number']}]"
-            if label not in labels:
-                labels.append(label)
-        refs = " ".join(labels)
+            url = pdf_page(source)
+            labels[label] = f"{label}({url})" if url else label
+        refs = " ".join(labels.values())
         rows.append((kind, heading, text, refs))
-        lines.append(" ".join(filter(None, (heading, text, refs))))
+        plain_refs = " ".join(labels)
+        lines.append(" ".join(filter(None, (heading, text, plain_refs))))
     return Answer(status="ok", text="\n\n".join(lines), sources=list(sources.values()), markdown=render(rows))
 
 
