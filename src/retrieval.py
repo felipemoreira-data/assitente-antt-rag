@@ -141,3 +141,18 @@ def item_context(db, label, documents, hits):
     related = [h for h in hits if stems <= {
         w.casefold().rstrip("s") for w in re.findall(r"\w+", h["content"])}]
     return matches + related
+
+
+def scoped_documents(question, selected, titles):
+    """Filtra antes do ranking. A seleção da sessão é sempre o limite de acesso."""
+    requested = report_numbers(question)
+    if not requested:
+        return selected
+    matched = []
+    covered = set()
+    for doc in selected:
+        numbers = requested.intersection(report_numbers(titles[doc]))
+        if numbers:
+            matched.append(doc)
+            covered.update(numbers)
+    return matched if covered == requested else []

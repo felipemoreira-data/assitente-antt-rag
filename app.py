@@ -8,6 +8,7 @@ import streamlit as st
 from dotenv import dotenv_values
 
 from src.config import Settings
+from src.retrieval import scoped_documents
 from src.conversation import pdf_page, cached_answer, local_reply
 from src.generation import Answer, ask, GenerationFailure, previous_table, TABLE_REQUEST, normalize
 
@@ -182,6 +183,12 @@ def main():
             elif result is None:
                 route = "cache"
                 result = cached_answer(question, state.history)
+        documents = selected if post else scoped_documents(question, selected, titles)
+        if result is None and not documents:
+            route = "local"
+            result = Answer(status="local", sources=[], text=(
+                "Um ou mais relatórios citados estão fora da seleção. "
+                "Confira o acervo na barra lateral e selecione todos os relatórios da pergunta."))
         if result is None:
             route = "rag"
             allowed = state.db.rpc("reserve_chat", {}).execute().data
@@ -194,7 +201,7 @@ def main():
                 return
             progress.caption("Buscando evidências nos relatórios…")
             with settings.ai() as ai:
-                result = ask(state.db, ai, question, selected, model=model, history=tuple(state.history[-3:]),
+                result = ask(state.db, ai, question, documents, model=model, history=tuple(state.history[-3:]),
                              embedding_model=embedding, dim=dim, mode="post" if post else "answer",
                              progress=progress.caption, groq_key=groq_key)
         else:
