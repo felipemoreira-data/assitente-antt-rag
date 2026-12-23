@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from google import genai
 from supabase import create_client
+from postgrest.exceptions import APIError
 
 from src import generation as gen
 from src.retrieval import report_numbers, scoped_documents
@@ -99,6 +100,16 @@ def evaluate(row, mode, db, ai, titles, history):
                 notice=getattr(answer, "notice", ""), table="| --- |" in answer.markdown)
 
 
+def check_search(db, titles):
+    """Testar as duas funções encadeadas sem solicitar embeddings."""
+    try:
+        gen.retrieve(db, "transporte", [next(iter(titles))], model=MODEL)
+    except APIError as exc:
+        code = str(exc.code)
+        safe = code if re.fullmatch(r"[A-Z0-9]{5,10}", code) else "APIError"
+        raise SystemExit(f"Busca indisponível antes da avaliação ({safe}). Confira a migração 009.") from None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["lexical", "hybrid", "full"], default="lexical")
@@ -117,6 +128,7 @@ def main():
     titles = {d["id"]: d["title"] for d in docs}
     if {n for t in titles.values() for n in report_numbers(t)} != set(range(1, 9)):
         raise ValueError("Confira o acervo antes de medir")
+    check_search(db, titles)
     ai = None
     if args.mode != "lexical":
         ai = genai.Client(api_key=os.environ["GEMINI_API_KEY"], vertexai=False,
@@ -136,6 +148,9 @@ def main():
             turns.clear()
             result = dict(status="error", error=type(exc).__name__)
         results.append(dict(**row, **result, ms=round(1000*(time.monotonic()-start))))
+        if result["status"] == "error":
+            print(f"Interrompido no caso {row['id']} ({result['error']}).")
+            break
     stats = summary(results)
     report = dict(mode=args.mode, split=args.split, commit=os.getenv("GITHUB_SHA"), stats=stats, results=results)
     Path("evaluation.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")

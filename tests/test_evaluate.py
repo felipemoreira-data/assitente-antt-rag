@@ -62,3 +62,14 @@ def test_full_separates_hit_from_citation(monkeypatch):
     assert result["retrieved"] and not result["cited"]
     assert result["validation"][0]["pages"] == ["1:57", "1:22"]
     assert len(history) == 1
+
+
+def test_preflight_stops_before_embeddings(monkeypatch):
+    import pytest
+    from diagnostics.evaluate import APIError, check_search
+    search = Mock(side_effect=APIError(dict(code="42501", message="private", details="", hint="")))
+    monkeypatch.setattr("src.generation.retrieve", search)
+    with pytest.raises(SystemExit, match="42501") as err:
+        check_search(Mock(), {"id": "RT 1"})
+    assert "private" not in str(err.value)
+    assert search.call_args.kwargs.get("ai") is None
