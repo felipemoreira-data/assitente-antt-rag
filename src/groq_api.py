@@ -48,6 +48,8 @@ def retry_seconds(response):
 def passage(text, terms, numeric):
     """Escolhe uma janela literal de frases completas, sem concatenar cortes."""
     sentences = re.split(r'(?<=[.!?]) (?=[A-ZÁÉÍÓÚÃÕÇ0-9])', text)
+    if len(re.findall(r"(?<!\w)(?:[ivxl]+|[a-z]|\d{1,2})\)\s", text, re.I)) >= 2:
+        return text
     if len(text) <= 480 or len(sentences) == 1:
         return text
 
@@ -134,6 +136,12 @@ class TokenBudget:
         with self.lock:
             entry[1] = 0
             self.paused[model] = max(self.paused.get(model, 0), monotonic() + delay)
+
+    def available(self, model):
+        with self.lock:
+            now = monotonic()
+            used = sum(n for t, n in self.entries.get(model, []) if now - t < 60)
+            return max(0, 8000 - used)
 
     def wait(self, model, estimate):
         with self.lock:

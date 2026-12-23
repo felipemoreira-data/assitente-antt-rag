@@ -55,3 +55,15 @@ Na rota RAG, confira busca, orçamento por modelo Groq, validação e eventual t
 ### Contexto extrativo e segunda tentativa
 
 Em uma conversa nova pergunte “O pedágio entra no piso mínimo segundo o RT 1?” e “Qual foi a divisão percentual das entrevistas por grupo de agentes no RT 5?”. Verifique a exclusão do pedágio e os percentuais de 60% e 40% nas fontes do RT 5. Compare os registros de etapa=contexto (relatório e página, bytes e cobertura integral dos trechos compactados) com os quatro trechos enviados antes. Confira se o segundo modelo recebeu fontes complementares em caso de insuficiência, e registre tokens e tempo total. Uma tentativa adicional pode aumentar o consumo.
+
+### Aceite do piloto interno
+
+Em uma sessão nova com os oito documentos, sem pausas artificiais, faça as cinco consultas abaixo. Registre o tempo total, o resultado, as páginas e eventuais erros. Confira cada afirmação nos documentos.
+
+1. Qual foi a divisão percentual das entrevistas por grupo de agentes no RT 5? Esperam-se 60% e 40% com os grupos da página 13.
+2. Quais são os componentes dos custos fixos na metodologia proposta pelo Relatório Técnico 1? Apresente em tópicos. Confira os oito componentes na página 53.
+3. Organize esses componentes em uma tabela, explicando brevemente cada um. Confira oito linhas com explicações distintas e fontes.
+4. Explique melhor o último componente. Confira o adicional de cargas perigosas e a adequação às normas na página 57.
+5. Compare as metodologias de custos fixos dos Relatórios Técnicos 1 e 2. Confira os oito componentes e as seis classes, os agrupamentos e as duas fontes.
+
+Para liberar o piloto, exigir 5/5 respostas completas e fundamentadas, sem espera de 30 segundos. Uma passagem parcial ou erro bloqueia o aceite. Antes de ampliar o acesso, testar também perguntas inéditas dos demais relatórios.
