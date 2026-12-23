@@ -75,6 +75,9 @@ def show_answer(result):
         excerpts = result.status == "excerpts"
         if excerpts:
             st.warning(result.text)
+            if extract := getattr(result, "extract", ""):
+                st.caption("Passagem relacionada · evidência parcial")
+                st.text(extract)
         elif result.markdown:
             st.markdown(result.markdown)
         else:

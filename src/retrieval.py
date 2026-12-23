@@ -46,24 +46,34 @@ def prioritize_list(db, question, hits):
             continue
         pos = head.get("chunk_index")
         text = head["content"].rstrip()
+        marks = marker.findall(text)
         if (head.get("content_type", "text") != "text" or not isinstance(pos, int)
-                or len(marker.findall(text)) < 2 or text.endswith((".", "!", "?"))):
+                or len(marks) < 2):
             continue
+        # A busca pode ter trazido apenas o fim da lista.
+        backwards = pos > 0 and marks[0].strip().lower() not in {"1)", "a)", "i)"}
+        if not backwards and text.endswith((".", "!", "?")):
+            continue
+        target = pos - 1 if backwards else pos + 1
         page = head["page_number"]
         doc = head["document_id"]
         tail = next((h for h in hits if h["document_id"] == doc and h["page_number"] == page
-                     and h.get("chunk_index") == pos + 1 and h.get("content_type", "text") == "text"), None)
+                     and h.get("chunk_index") == target and h.get("content_type", "text") == "text"), None)
         if tail is None:
             try:
                 rows = (db.table("chunks").select("id,content").eq("document_id", doc)
-                        .eq("page_number", page).eq("chunk_index", pos + 1)
+                        .eq("page_number", page).eq("chunk_index", target)
                         .eq("content_type", "text").limit(1).execute().data)
             except (APIError, httpx.HTTPError):
                 logging.getLogger(__name__).warning("etapa=continuacao resultado=indisponivel")
                 return hits
             if not rows:
                 return hits
-            tail = dict(head, chunk_id=rows[0]["id"], content=rows[0]["content"], chunk_index=pos+1)
+            tail = dict(head, chunk_id=rows[0]["id"], content=rows[0]["content"], chunk_index=target)
+        if backwards:
+            if not marker.search(tail["content"]):
+                continue
+            head, tail = tail, head
         return [head, tail] + [h for h in hits if h is not head and h is not tail][:10]
     return hits
 

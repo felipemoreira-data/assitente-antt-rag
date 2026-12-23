@@ -231,7 +231,7 @@ def test_shared_budget_and_single_retrieval(failure, monkeypatch, caplog):
 
     def generate(**kwargs):
         if kwargs["model"] == "models/gemini-helium":
-            clock[0] += 17
+            clock[0] += 5
             if isinstance(failure, int):
                 error = RuntimeError("privado")
                 error.code = failure
@@ -242,12 +242,12 @@ def test_shared_budget_and_single_retrieval(failure, monkeypatch, caplog):
     ai.models.generate_content.side_effect = generate
     result = ask(db, ai, "privado", [HIT["document_id"]], model="models/gemini-helium")
     first, second = ai.models.generate_content.call_args_list
-    assert first.kwargs["config"].http_options.timeout == 18000
-    assert second.kwargs["config"].http_options.timeout == 38000
+    assert first.kwargs["config"].http_options.timeout == 6000
+    assert second.kwargs["config"].http_options.timeout == 6000
     assert second.kwargs["model"] == "gemini-4-hydrogen"
     assert first.kwargs["contents"] == second.kwargs["contents"]
     assert result.status == "ok" and db.rpc.call_count == 1
-    assert "total_ms=17000" in caplog.text and "privado" not in caplog.text
+    assert "total_ms=5000" in caplog.text and "privado" not in caplog.text
 
 
 def test_helium_success_and_invalid_backup_quotes():
@@ -624,4 +624,52 @@ def test_second_model_receives_new_passage(monkeypatch):
     result = ask(db, ai, "Qual o tamanho da amostra?", [HIT["document_id"]],
                  model="test", groq_key="test")
     assert seen and result.status == "ok" and result.sources[0]["page"] not in seen
+    ai.models.generate_content.assert_not_called()
+
+
+def test_tail_only_recovers_list_and_repairs_missing_items(monkeypatch):
+    from diagnostics.groq_benchmark import HITS, QUESTION
+    from src import generation
+    head, tail = HITS[:2]
+    monkeypatch.setattr(generation, "retrieve", lambda *a, **k: [tail])
+    db = Mock()
+    db.table().select().eq().eq().eq().eq().limit().execute.return_value.data = [
+        dict(id=head["chunk_id"], content=head["content"])]
+    def complete(key, model, system, payload, timeout, output):
+        assert [s["position"] for s in json.loads(payload)["sources"]] == [0, 1]
+        return json.dumps(dict(blocks=[dict(kind="bullet", label="Motoristas", text="Mão de obra",
+            evidence=[dict(source=2, quote="Custo de mão de obra de motoristas")])])), 500
+    monkeypatch.setattr(generation.groq_api, "complete", complete)
+    result = ask(db, Mock(), QUESTION, ["rt1"], model="x", groq_key="fake")
+    assert len(result.bullets) == 8 and result.notice
+    assert "depreciação" in result.bullets[0].label
+    assert "perigosas" in result.bullets[-1].label
+
+
+def test_short_timeout_extracts_literal_evidence():
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = [HIT]
+    ai.models.generate_content.side_effect = TimeoutError()
+    result = ask(db, ai, "Qual o custo fixo mensal?", [HIT["document_id"]], model="x")
+    assert ai.models.generate_content.call_args.kwargs["config"].http_options.timeout <= 6000
+    assert result.status == "excerpts"
+    assert "Fonte 1" in result.extract and "R$ 10" in result.extract
+
+
+def test_smaller_context_with_partial_balance(monkeypatch):
+    from src import groq_api
+    budget = groq_api.TokenBudget()
+    monkeypatch.setattr(groq_api, "budget", budget)
+    budget.reserve(groq_api.MODELS[0], 3900)
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = [
+        dict(HIT, page_number=i, content=HIT["content"] + " " + "x"*1200) for i in range(8)]
+    def post(url, **kwargs):
+        request = kwargs["json"]
+        assert request["model"] == groq_api.MODELS[0]
+        assert len("".join(m["content"] for m in request["messages"]).encode()) <= 7250
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "choices": [{"message": {"content": draft()}}], "usage": {"total_tokens": 900}})
+    monkeypatch.setattr(httpx, "post", post)
+    assert ask(db, ai, "Qual o custo?", [HIT["document_id"]], model="x", groq_key="k").status == "ok"
     ai.models.generate_content.assert_not_called()

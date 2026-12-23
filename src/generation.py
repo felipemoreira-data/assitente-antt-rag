@@ -13,7 +13,7 @@ from google.genai import types
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from . import groq_api
-from .scope import intent, select_scope, repeated_detail
+from .scope import LIST, intent, select_scope, repeated_detail
 from .conversation import contextualize, pdf_page, render, referenced_label
 from .retrieval import retrieve, prioritize_list, rank_context, compact_header, report_numbers, item_context
 
@@ -80,6 +80,7 @@ class Answer(BaseModel):
     bullets: list[Block] = []
     item_labels: list[str] = []
     notice: str = ""
+    extract: str = ""
 
 
 def abstain(invalid=False):
@@ -102,6 +103,73 @@ def normalize(text):
 def rejected(reason):
     logger().warning("etapa=validacao motivo=%s", reason)
     return abstain(True)
+
+
+def check_enumeration(question, hits, answer):
+    """Verifica listas consecutivas na página efetivamente citada pela resposta."""
+    if (not answer.bullets or not LIST.search(question) or not answer.sources
+            or len(report_numbers(question)) > 1 or intent(question) == "comparação"
+            or re.search(r"\b(?:principais|exemplos|apenas|alguns|primeiros|compare|\d+ itens)\b",
+                         question, re.I)):
+        return answer
+    pages = {(s["document_id"], s["page"]) for s in answer.sources}
+    if len(pages) != 1:
+        return answer
+    sequences = [list("abcdefghijklmnopqrstuvwxyz"), [str(i) for i in range(1, 31)],
+                 "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx".split()]
+    entries = {}
+    for i, hit in enumerate(hits, 1):
+        if (hit["document_id"], hit["page_number"]) not in pages:
+            continue
+        for match in re.finditer(r"(?m)^[ \t]*([a-z]+|\d{1,2})\)\s+([^;.]{3,220})([;.])",
+                                 hit["content"], re.I):
+            key, value = match[1].lower(), normalize(match[2])
+            if key in entries and entries[key][0] != value:
+                return answer
+            entries[key] = (value, i, match[3])
+    n = len(entries)
+    if n <= len(answer.bullets) or n < 3:
+        return answer
+    for seq in sequences:
+        if set(seq[:n]) != entries.keys():
+            continue
+        rows = [entries[k] for k in seq[:n]]
+        if any(row[2] != ";" for row in rows[:-1]) or rows[-1][2] != ".":
+            continue
+        # Exigir correspondência de assunto com a lista e com os itens gerados.
+        words = set(re.findall(r"\w{5,}", question.casefold()))
+        if not any(words.intersection(normalize(hits[i-1]["content"]).casefold().split()) for value, i, _ in rows):
+            continue
+        if not all(any(e.quote in value or value in e.quote for e in b.evidence
+                       for value, _, _ in rows) for b in answer.bullets):
+            continue
+        blocks = [Block(kind="bullet", label=value, text=f"Item {key})",
+                        evidence=[Evidence(source=i, quote=value)])
+                  for key, (value, i, _) in zip(seq, rows)]
+        literal = verify(Draft(blocks=blocks).model_dump_json(), hits)
+        if literal.status == "ok":
+            return literal.model_copy(update={"notice": "Lista transcrita da página citada."})
+    return answer
+
+
+def best_extract(question, hits):
+    """Uma frase literal identificada como evidência parcial, sem sintetizar conclusões."""
+    terms = set(re.findall(r"\w{4,}", question.casefold()))
+    terms -= {"qual", "quais", "como", "sobre", "para", "relatório", "técnico",
+              "segundo", "melhor", "explique", "compare", "último", "componente"}
+    best, result = 0, ""
+    for number, hit in enumerate(hits, 1):
+        if hit.get("content_type", "text") != "text":
+            continue
+        text = compact_header(question, normalize(hit["content"]))
+        for sentence in re.split(r"(?<=[.!?]) +(?=[A-ZÁÉÍÓÚÃÕÇ0-9])", text):
+            if not 20 <= len(sentence) <= 520 or not sentence.endswith((".", "!", "?")):
+                continue
+            overlap = terms.intersection(re.findall(r"\w+", sentence.casefold()))
+            if len(overlap) >= 2 and len(overlap) > best:
+                best = len(overlap)
+                result = f"Fonte {number} · Página {hit['page_number']} — “{sentence}”"
+    return result
 
 
 def excerpts(hits, message):
@@ -184,7 +252,8 @@ def previous_table(question, history, documents):
     prior = history[-1][1]
     if prior.status != "ok" or not prior.bullets or not all(b.label for b in prior.bullets):
         return None
-    if "explicando" in question.casefold() and any(repeated_detail(b.label, b.text) for b in prior.bullets):
+    if "explicando" in question.casefold() and (any(repeated_detail(b.label, b.text) for b in prior.bullets)
+            or any(re.fullmatch(r"Item \w+\)", b.text) for b in prior.bullets)):
         return None
     if any(src["document_id"] not in documents for src in prior.sources):
         return None
@@ -223,9 +292,10 @@ def try_groq(key, question, recent, context, hits, mode, start, progress, retrie
     if not selected:
         log.info("etapa=geracao provedor=groq resultado=contexto_excedido")
         return None
+    initial_payload, initial_indices = payload, selected
     reason = "preferencial"
     for index, name in enumerate(groq_api.MODELS):
-        remaining = start + 30 - monotonic()
+        remaining = start + 10 - monotonic()
         if remaining <= 1:
             reason = "prazo"
             break
@@ -234,6 +304,16 @@ def try_groq(key, question, recent, context, hits, mode, start, progress, retrie
             if not indices or extra == payload:
                 break
             payload, selected = extra, indices
+        elif index:
+            payload, selected = initial_payload, initial_indices
+        # Só reduzir consultas simples. A reserva atômica continua obrigatória.
+        available = groq_api.budget.available(name)
+        capacity = (available - output - 200) * 5 // 2
+        if output == 1000 and 0 < capacity < len((system + payload).encode("utf8")):
+            smaller, subset = groq_api.fit_context(system, question, recent, compact, capacity)
+            if subset and 0 in subset and reason != "insufficient":
+                payload, selected = smaller, subset
+                log.info("etapa=contexto ajuste=saldo bytes_max=%d", capacity)
         sent = json.loads(payload)["sources"]
         visible = [dict(hits[i], content=item["content"]) for i, item in zip(selected, sent)]
         count = len(visible)
@@ -249,7 +329,7 @@ def try_groq(key, question, recent, context, hits, mode, start, progress, retrie
             progress("Tentando Qwen…" if index else f"Preparando a resposta com {count} trechos…")
         begin = monotonic()
         try:
-            raw, tokens = groq_api.complete(key, name, system, payload, min(8, remaining), output)
+            raw, tokens = groq_api.complete(key, name, system, payload, min(5, remaining), output)
             answer = timed_verify(raw, visible, "groq")
         except (groq_api.BudgetExceeded, httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             code = getattr(getattr(exc, "response", None), "status_code", 0)
@@ -372,11 +452,17 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
         retries = []
         result = try_groq(groq_key, question, recent, context, hits, mode, start, progress, retries)
         if result is not None:
-            return result
+            return check_enumeration(focus, hits, result) if mode == "answer" else result
     route_reason = "fallback_groq" if groq_key else "groq_ausente"
     use_backup = not groq_key and model.removeprefix("models/") == "gemini-helium"
     models = (model, "gemini-4-hydrogen") if use_backup else (model,)
-    deadline = start + (30 if groq_key else 55)
+    def fallback(message):
+        result = excerpts(hits, message)
+        if mode == "answer":
+            result.extract = best_extract(focus, hits)
+        return result
+
+    deadline = start + 12
     timeout_message = ("O tempo de espera pela resposta do Gemini terminou. "
                        "Confira abaixo os trechos encontrados nos relatórios.")
     for index, current in enumerate(models):
@@ -387,11 +473,11 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
         remaining = int((deadline - started) * 1000)
         if remaining < 1000:
             log.info("etapa=rota provedor=gemini resultado=pulado motivo=prazo")
-            return excerpts(hits, timeout_message)
+            return fallback(timeout_message)
         role = "reserva" if index else "principal"
         log.info("etapa=rota provedor=gemini modelo=%s papel=%s motivo=%s",
                  gemini_name(current), role, route_reason)
-        timeout = min(18000, remaining) if use_backup and not index else remaining
+        timeout = min(6000, remaining)
         try:
             response = ai.models.generate_content(
                 model=current, contents=payload,
@@ -409,22 +495,22 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
             if groq_key:
                 if retries and (timed_out or code in (429, 500, 502, 503)):
                     wait = max(1, math.ceil(min(retries) - monotonic()))
-                    return excerpts(hits, "Limite temporário no Groq e Gemini indisponível. "
+                    return fallback("Limite temporário no Groq e Gemini indisponível. "
                                     f"Tente novamente em cerca de {wait} s. Confira os trechos encontrados.")
                 if timed_out:
-                    return excerpts(hits, timeout_message)
-                return excerpts(hits, str(generation_error(code)) + " Confira os trechos encontrados.")
+                    return fallback(timeout_message)
+                return fallback(str(generation_error(code)) + " Confira os trechos encontrados.")
             if timed_out or code in (429, 500, 502, 503):
                 if index + 1 < len(models):
                     route_reason = "timeout" if timed_out else f"http_{code}"
                     continue
                 if timed_out:
-                    return excerpts(hits, timeout_message)
+                    return fallback(timeout_message)
                 if code != 429 or index:
-                    return excerpts(hits, "Gemini temporariamente indisponível. "
+                    return fallback("Gemini temporariamente indisponível. "
                                     "Confira os trechos encontrados pela busca.")
             if index:
-                return excerpts(hits, "O modelo reserva falhou. Confira os trechos encontrados.")
+                return fallback("O modelo reserva falhou. Confira os trechos encontrados.")
             raise generation_error(code) from None
         answer = timed_verify(response.text, hits, "gemini")
         tokens = getattr(getattr(response, "usage_metadata", None), "total_token_count", None)
@@ -434,9 +520,9 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
         log.info("etapa=geracao modelo=%s resultado=%s duracao_ms=%d total_ms=%d caracteres=%d",
                  role, answer.status, round((end-started)*1000), round((end-start)*1000), len(payload))
         if answer.status == "unverified":
-            return excerpts(hits, "Não foi possível confirmar todas as citações. "
+            return fallback("Não foi possível confirmar todas as citações. "
                             "Confira os trechos originais encontrados pela busca.")
-        return answer
+        return check_enumeration(focus, hits, answer) if mode == "answer" else answer
 
 
 def generation_error(code):
