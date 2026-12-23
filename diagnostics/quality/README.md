@@ -28,4 +28,8 @@ baseline.json contém as páginas na ordem retornada por search_context, por ID 
 
 Teste inicial de geração no grupo C em dev. Verifique 12.551 observações de janeiro de 2017 a dezembro de 2018, FRETE em R$/t com pedágio e sem ICMS ou seguro e regressão linear múltipla por MQO. A evidência de controle é o RT 3, página 17. Confira também as citações e registre onde a resposta divergiu.
 
-Aplique a migração 009 antes de usar o fluxo. A verificação inicial testa a busca sem vetor. A primeira exceção técnica interrompe a rodada e o relatório parcial não deve ser usado como medição completa.
+Aplique a migração 010 antes de usar o fluxo. A verificação inicial testa a busca sem vetor. A primeira exceção técnica interrompe a rodada e o relatório parcial não deve ser usado como medição completa.
+
+### Busca textual da migração 010
+
+Em consulta somente de leitura com o corpo da RPC, sem vetor, houve cobertura completa em 39/42 casos de desenvolvimento, incluindo todos os 23 acertos anteriores. Foram 13/13 em conceitos, 9/9 em métodos, 6/8 em números, 5/5 em tabelas e 6/7 em comparações. Faltaram páginas nos casos 3, 28 e 57. A medição considera as páginas dos primeiros 12 trechos antes da geração. A busca híbrida requer uma rodada própria.
