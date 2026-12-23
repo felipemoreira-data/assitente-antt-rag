@@ -299,3 +299,25 @@ def test_answer_without_notice_on_display_and_rerun(ui):
     assert not app.exception
     assert any(t.value == legacy.text for t in app.text)
     ask.assert_called_once()
+
+
+@pytest.mark.parametrize("prompt,expected", [
+    ("Qual a amostra no RT 3?", [3]),
+    ("No Relatório Técnico 2, explique os custos fixos.", [2]),
+    ("Compare o RT 1 com o RT 3.", [1, 3]),
+    ("Compare os relatórios técnicos 2 e 3.", [2, 3]),
+    ("Qual é a regra de pedágio?", [1, 2, 3]),
+    ("Compare os RTs 1 e 8.", []),
+])
+def test_scope_before_ranking(ui, prompt, expected):
+    app, _, docs, ask = ui
+    docs.data = [dict(id=str(uuid4()), title=f"Relatório Técnico {n} — Estudo") for n in range(1, 4)]
+    enter(app)
+    app.chat_input[0].set_value(prompt).run()
+    assert not app.exception
+    if expected:
+        assert ask.call_args.args[3] == [docs.data[n-1]["id"] for n in expected]
+    else:
+        ask.assert_not_called()
+        assert reservations(app.session_state["db"].rpc) == 0
+        assert "fora da seleção" in app.info[-1].value
