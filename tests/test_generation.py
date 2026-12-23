@@ -324,7 +324,7 @@ def test_groq_never_cites_omitted_sources(monkeypatch):
     db, ai = Mock(), Mock()
     db.rpc.return_value.execute.return_value.data = [HIT, dict(HIT, content="A"*18000)]
     ai.models.generate_content.side_effect = TimeoutError()
-    def fake(key, model, system, payload, timeout):
+    def fake(key, model, system, payload, timeout, max_output):
         assert len(json.loads(payload)["sources"]) == 1
         return draft(source=2, quote="AAA"), 40
     monkeypatch.setattr("src.groq_api.complete", fake)
@@ -360,7 +360,7 @@ def test_rt1_complete_list_under_groq_limit(monkeypatch, tail_in_search):
         dict(id="1", content=tail["content"])]
     db.reset_mock()
 
-    def complete(key, model, system, payload, timeout):
+    def complete(key, model, system, payload, timeout, max_output):
         sources = json.loads(payload)["sources"]
         assert len(sources) < len(hits)
         assert [s["position"] for s in sources[:2]] == [0, 1]
@@ -476,3 +476,58 @@ def test_rt1_scoped_before_limit_and_direct_quote_on_retry(monkeypatch):
     ai.models.generate_content.assert_not_called()
     groq.assert_not_called()
     assert generation.direct_definition("Custo de depreciação", [hit]) is None
+
+
+def test_groq_recovery_after_rate_limit(monkeypatch):
+    from src import groq_api
+    clock = [100.]
+    monkeypatch.setattr(groq_api, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(groq_api, "budget", groq_api.TokenBudget())
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = [HIT]
+    error = RuntimeError()
+    error.code = 503
+    ai.models.generate_content.side_effect = error
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append(kwargs["json"])
+        req = httpx.Request("POST", url)
+        if len(calls) <= 2:
+            return httpx.Response(429, request=req, headers={"Retry-After": "15"})
+        return httpx.Response(200, request=req, json={
+            "choices": [{"message": {"content": draft()}}], "usage": {"total_tokens": 900}})
+
+    monkeypatch.setattr(httpx, "post", post)
+
+    def query():
+        return ask(db, ai, "Qual o valor?", [HIT["document_id"]], model="test", groq_key="test")
+
+    assert "15 s" in query().text
+    assert all(entries[0][1] == 0 for entries in groq_api.budget.entries.values())
+    clock[0] += 10
+    assert "5 s" in query().text
+    assert len(calls) == 2
+    clock[0] += 5
+    assert query().status == "ok"
+    assert len(calls) == 3 and calls[-1]["max_completion_tokens"] == 1000
+    assert ai.models.generate_content.call_count == 2
+
+
+def test_pdf_typography_preserves_values():
+    hit = dict(HIT, content="Custo “ﬁxo” de R$ 10 por mês.")
+    assert verify(draft(quote='Custo "fixo" de R$ 10 por mês.'), [hit]).status == "ok"
+    assert verify(draft(quote='Custo "fixo" de R$ 11 por mês.'), [hit]).status == "unverified"
+
+
+def test_model_windows_independent(monkeypatch):
+    from src import groq_api
+    monkeypatch.setattr(groq_api, "monotonic", lambda: 5)
+    budget = groq_api.TokenBudget()
+    entry = budget.reserve("a", 7000)
+    assert budget.wait("a", 2000) == 60
+    budget.reject("a", entry, 12)
+    assert budget.wait("a", 2000) == 12
+    assert budget.wait("b", 2000) == 0
+    assert groq_api.output_limit("Compare os relatórios", "answer") == 2000
+    assert groq_api.retry_seconds(httpx.Response(429)) == 60

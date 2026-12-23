@@ -115,7 +115,7 @@ def main():
     if "db" not in state:
         login(settings)
         return
-    st.sidebar.image(str(Path(__file__).parent / "assets" / "antt.png"), use_container_width=True)
+    st.sidebar.image(str(Path(__file__).parent / "assets" / "antt.png"), width="stretch")
     st.sidebar.button("Sair", on_click=logout)
     try:
         docs = (state.db.table("documents").select("id,title")
