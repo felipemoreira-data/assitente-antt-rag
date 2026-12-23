@@ -1,5 +1,5 @@
 """Interface interna para leitura dos relatórios públicos da ANTT."""
-import logging
+from src import telemetry
 from time import monotonic
 import os
 from pathlib import Path
@@ -14,7 +14,6 @@ from src.generation import Answer, ask, GenerationFailure, previous_table, TABLE
 
 st.set_page_config(page_title="Consulta de fretes", page_icon=":material/local_shipping:",
                    layout="centered")
-logging.getLogger("src.generation").setLevel(logging.INFO)
 state = st.session_state
 st.caption("TRANSPORTE RODOVIÁRIO   /   ESTUDOS DE FRETE")
 st.title("Relatórios da ANTT")
@@ -172,7 +171,10 @@ def main():
     route = "local"
     outcome = "erro"
     progress = st.empty()
+    token = telemetry.begin()
     try:
+        telemetry.logger().info("etapa=inicio groq_configurado=%s gemini=%s",
+                                bool(groq_key), telemetry.gemini_name(model))
         reply = None if post else local_reply(question, titles, selected)
         result = Answer(status="local", text=reply, sources=[]) if reply else None
         backup = None
@@ -219,10 +221,12 @@ def main():
         st.error("Consulta interrompida. Tente novamente em instantes.")
         return
     finally:
-        progress.empty()
-        logging.getLogger("src.generation").info(
+        log = telemetry.logger()
+        telemetry.end(token)
+        log.info(
             "etapa=consulta rota=%s resultado=%s duracao_ms=%d",
             route, outcome, round((monotonic()-started)*1000))
+        progress.empty()
     if route == "cache":
         st.caption("Resposta recuperada desta conversa.")
     state.history = (state.history + [(question, result)])[-20:]

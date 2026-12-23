@@ -9,6 +9,8 @@ from time import monotonic
 
 import httpx
 
+from .telemetry import logger
+
 MODELS = ("openai/gpt-oss-120b", "qwen/qwen3.8-27b")
 URL = "https://api.groq.com/openai/v1/chat/completions"
 
@@ -85,7 +87,12 @@ class TokenBudget:
             now = monotonic()
             active = [entry for entry in self.entries.get(model, []) if now-entry[0] < 60]
             self.entries[model] = active
-            if self.paused.get(model, 0) > now or sum(entry[1] for entry in active) + estimate > 8000:
+            available = max(0, 8000 - sum(entry[1] for entry in active))
+            reason = ("pausa" if self.paused.get(model, 0) > now else
+                      "saldo" if estimate > available else "permitida")
+            logger().info("etapa=orcamento modelo=%s estimativa=%d saldo_local_antes=%d reserva=%s",
+                          model if model in MODELS else "outro", estimate, available, reason)
+            if reason != "permitida":
                 return None
             entry = [now, estimate]
             active.append(entry)

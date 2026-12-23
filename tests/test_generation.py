@@ -531,3 +531,46 @@ def test_model_windows_independent(monkeypatch):
     assert budget.wait("b", 2000) == 0
     assert groq_api.output_limit("Compare os relatórios", "answer") == 2000
     assert groq_api.retry_seconds(httpx.Response(429)) == 60
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_console_fallback_trace(monkeypatch, configured):
+    from io import StringIO
+    from src import groq_api, telemetry
+    import logging
+
+    stream = StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(telemetry._console.handlers[0].formatter)
+    monkeypatch.setattr(telemetry._console, "handlers", [handler])
+    monkeypatch.setattr(groq_api, "budget", groq_api.TokenBudget())
+    db, ai = Mock(), Mock()
+    db.rpc.return_value.execute.return_value.data = [dict(HIT, content="documento_privado")]
+    error = RuntimeError("mensagem_privada")
+    error.code = 503
+    ai.models.generate_content.side_effect = error
+    request = httpx.Request("POST", groq_api.URL)
+    post = Mock(side_effect=[
+        httpx.Response(200, request=request, json={
+            "choices": [{"message": {"content": draft(quote="texto_inventado")}}]}),
+        httpx.Response(429, request=request)])
+    monkeypatch.setattr(httpx, "post", post)
+    token = telemetry.begin()
+    try:
+        ask(db, ai, "pergunta_privada", [HIT["document_id"]], model="modelo_privado",
+            groq_key="chave_privada" if configured else "")
+    finally:
+        telemetry.end(token)
+    trace = stream.getvalue()
+    assert "etapa=busca" in trace and "status=503" in trace
+    assert "privad" not in trace and "texto_inventado" not in trace
+    assert len({line.split()[0] for line in trace.splitlines()}) == 1
+    assert trace.startswith("consulta=")
+    if configured:
+        assert "saldo_local_antes=8000" in trace and "estimativa=" in trace
+        assert "motivo=citacao_nao_encontrada" in trace
+        assert "etapa=fallback origem=groq motivo=http_429" in trace
+        assert "motivo=fallback_groq" in trace
+    else:
+        assert "motivo=groq_ausente" in trace
+        post.assert_not_called()
