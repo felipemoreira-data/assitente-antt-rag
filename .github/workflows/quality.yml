@@ -1,0 +1,58 @@
+name: Avaliar qualidade do RAG
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Etapa (hybrid e full consomem APIs)"
+        type: choice
+        options: [lexical, hybrid, full]
+        default: lexical
+      split:
+        description: "Base (reserve holdout para validação final)"
+        type: choice
+        options: [dev, holdout]
+        default: dev
+      group:
+        description: "Grupo opcional, obrigatório para full (ex. C)"
+        type: string
+        default: ''
+      model:
+        description: "Modelo Gemini de geração para full"
+        type: string
+        default: gemini-helium
+permissions:
+  contents: read
+concurrency:
+  group: antt-evaluation
+  cancel-in-progress: false
+jobs:
+  quality:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-ingest.txt
+      - name: Medir
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          GEMINI_API_KEY: ${{ inputs.mode != 'lexical' && secrets.GEMINI_API_KEY || '' }}
+          GROQ_API_KEY: ${{ inputs.mode == 'full' && secrets.GROQ_API_KEY || '' }}
+          GEMINI_GENERATION_MODEL: ${{ inputs.model }}
+          MODE: ${{ inputs.mode }}
+          SPLIT: ${{ inputs.split }}
+          GROUP_ID: ${{ inputs.group }}
+        run: python -m diagnostics.evaluate --mode "$MODE" --split "$SPLIT" --group "$GROUP_ID"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: avaliacao-rag
+          path: evaluation.json
+          retention-days: 7
+          if-no-files-found: warn

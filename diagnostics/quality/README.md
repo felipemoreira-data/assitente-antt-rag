@@ -1,0 +1,29 @@
+# Avaliação do assistente
+
+O fluxo manual **Avaliar qualidade do RAG** roda apenas na main. O diagnóstico usa os documentos publicados no Supabase e não reserva a cota de chat. O acesso de serviço vem do segredo de ingestão, com privilégios elevados. O script faz somente leituras e não testa o login, as permissões de um leitor ou a interface. Não coloque credenciais em parâmetros.
+
+## Rodadas
+
+- Use lexical e dev para medir a busca textual sem LLM nem embeddings. O campo group vazio executa o conjunto inteiro.
+- Use hybrid e dev para repetir com embeddings de consulta. O conjunto completo requer até 47 chamadas de embeddings. Não há reindexação.
+- Use full com um grupo por vez, por exemplo C, para executar o pipeline de resposta com histórico. Configure o mesmo modelo Gemini do Streamlit. A rodada usa as cotas dos provedores. O intervalo entre perguntas fica fora da latência. A execução reproduz a conversão local de tabelas e a geração, sem simular cache, avisos de interface ou recuperação da tabela após erro.
+- Reserve holdout para a validação final do candidato. Os 20 casos estão versionados para reprodutibilidade e são públicos. A separação é metodológica, sem sigilo. Não ajuste regras a partir dessas perguntas.
+- Baixe evaluation.json no GitHub Actions em até sete dias. O relatório inclui perguntas públicas, gabaritos, respostas, citações e evidências. Não use dados internos. Um job verde indica execução técnica, sem garantir respostas corretas.
+
+É possível rodar localmente com as mesmas variáveis do workflow usando python -m diagnostics.evaluate --mode lexical --split dev. O arquivo evaluation.json é sobrescrito a cada rodada.
+
+## Interpretação
+
+Cada linha PSV contém grupo, categoria, referências RT:página, pergunta, síntese esperada e números opcionais. Os números são decimais com ponto no gabarito. Mantenha a ordem e os IDs das perguntas ao comparar versões.
+
+- retrieved exige todas as páginas de referência entre os candidatos iniciais. Não considera expansão posterior, como busca de vizinhos. cited exige as páginas na resposta validada. validation registra os conjuntos usados em cada validação e permite investigar perda de contexto. Uma fonte alternativa pode estar correta.
+- As contagens são pares [acertos, avaliados]. Casos sem informação esperada ficam fora da cobertura. Continuação sem histórico fica como skipped ou blocked. Verifique erros e casos bloqueados antes de comparar os denominadores.
+- missing_numbers procura valores em formato brasileiro, ignorando referências numéricas entre colchetes. Valores por extenso, unidades, intervalos e números associados ao objeto errado exigem revisão. A presença do número não comprova a afirmação.
+- Revise manualmente a fidelidade de cada afirmação às citações, a unidade, a completude, a atribuição por relatório e o formato. Em casos ausentes, aceite uma recusa justificada ou correção da premissa. Falhas técnicas não são recusas corretas.
+- p50 e p95 usam tempos das tentativas medidas, inclusive falhas. Só compare execuções do mesmo modo com amostras suficientes.
+
+## Referência inicial
+
+baseline.json contém as páginas na ordem retornada por search_context, por ID de dev, medidas diretamente em SQL sobre os oito relatórios na revisão 7e59f4d. Sem vetor, com filtro pelos relatórios pedidos, 23/42 tiveram cobertura completa. Foram 12/13 em conceitos, 7/9 em métodos, 3/8 em números, 1/5 em tabelas e 0/7 em comparações. Foram excluídas 13 continuações e cinco perguntas de ausência. A ordem pode variar com empates ou uma nova ingestão.
+
+Teste inicial de geração no grupo C em dev. Verifique 12.551 observações de janeiro de 2017 a dezembro de 2018, FRETE em R$/t com pedágio e sem ICMS ou seguro e regressão linear múltipla por MQO. A evidência de controle é o RT 3, página 17. Confira também as citações e registre onde a resposta divergiu.
