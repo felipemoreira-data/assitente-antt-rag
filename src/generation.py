@@ -4,6 +4,7 @@ import logging
 import re
 from time import monotonic
 import unicodedata
+import math
 
 import httpx
 from typing import Literal
@@ -88,6 +89,12 @@ def abstain(invalid=False):
                   sources=[])
 
 
+def citation_text(text):
+    # Apenas variantes tipográficas do PDF. Preservar sinais, números e acentos.
+    return text.translate(str.maketrans({"“": '"', "”": '"', "’": "'", "‘": "'",
+                                        "ﬁ": "fi", "ﬂ": "fl", "\xad": None}))
+
+
 def normalize(text):
     return " ".join(unicodedata.normalize("NFC", text).split())
 
@@ -133,6 +140,9 @@ def verify(raw, hits):
             original = normalize(hit["content"])
             if quote not in original and (quote[:1], quote[-1:]) in {("“", "”"), ('"', '"')}:
                 quote = quote[1:-1].strip()
+            if quote and quote not in original:
+                original = citation_text(original)
+                quote = citation_text(quote)
             if not quote or quote not in original:
                 return rejected("citacao_nao_encontrada")
             if idx not in sources:
@@ -190,13 +200,17 @@ class GenerationFailure(Exception):
     """Mensagem segura para exibição na interface."""
 
 
-def try_groq(key, question, recent, context, hits, mode, start, progress):
+def try_groq(key, question, recent, context, hits, mode, start, progress, retries):
     log = logging.getLogger(__name__)
     system = (SYSTEM + "\n" + MODES[mode] + "\nResponda somente em JSON conforme este esquema: "
               + json.dumps(Draft.model_json_schema(), ensure_ascii=False))
     compact = [dict(item, content=compact_header(question, item["content"]))
                if item["kind"] == "text" else item for item in context]
-    payload, count = groq_api.fit_context(system, question, recent, compact)
+    output = groq_api.output_limit(question, mode)
+    payload, count = groq_api.fit_context(system, question, recent, compact,
+                                          9500 if output == 1000 else 13500)
+    if not count and output == 1000:
+        payload, count = groq_api.fit_context(system, question, recent, compact)
     if not count:
         log.info("etapa=geracao provedor=groq resultado=contexto_excedido")
         return None
@@ -208,12 +222,16 @@ def try_groq(key, question, recent, context, hits, mode, start, progress):
             progress("Tentando Qwen…" if index else f"Preparando a resposta com {count} trechos…")
         begin = monotonic()
         try:
-            raw, tokens = groq_api.complete(key, name, system, payload, min(8, remaining))
+            raw, tokens = groq_api.complete(key, name, system, payload, min(8, remaining), output)
             answer = verify(raw, hits[:count])
         except (groq_api.BudgetExceeded, httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             code = getattr(getattr(exc, "response", None), "status_code", 0)
             log.warning("etapa=geracao provedor=groq modelo=%s status=%d tipo=%s duracao_ms=%d",
                         name, code, type(exc).__name__, round((monotonic()-begin)*1000))
+            if isinstance(exc, groq_api.BudgetExceeded) and exc.args:
+                retries.append(monotonic() + exc.args[0])
+            elif code == 429:
+                retries.append(monotonic() + groq_api.retry_seconds(exc.response))
             if code in (401, 403):
                 break
             continue
@@ -323,7 +341,8 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
     payload = json.dumps(dict(question=question, history=recent, sources=context),
                          ensure_ascii=False, separators=(",", ":"))
     if groq_key:
-        result = try_groq(groq_key, question, recent, context, hits, mode, start, progress)
+        retries = []
+        result = try_groq(groq_key, question, recent, context, hits, mode, start, progress, retries)
         if result is not None:
             return result
     use_backup = not groq_key and model.removeprefix("models/") == "gemini-helium"
@@ -356,7 +375,13 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
                         type(exc).__name__, code, round((monotonic()-started)*1000), len(hits), role)
             timed_out = isinstance(exc, (TimeoutError, httpx.TimeoutException)) or code in (408, 504)
             if groq_key:
-                return excerpts(hits, "Não foi possível gerar a resposta. Confira os trechos encontrados.")
+                if retries and (timed_out or code in (429, 500, 502, 503)):
+                    wait = max(1, math.ceil(min(retries) - monotonic()))
+                    return excerpts(hits, "Limite temporário no Groq e Gemini indisponível. "
+                                    f"Tente novamente em cerca de {wait} s. Confira os trechos encontrados.")
+                if timed_out:
+                    return excerpts(hits, timeout_message)
+                return excerpts(hits, str(generation_error(code)) + " Confira os trechos encontrados.")
             if timed_out or code in (429, 500, 502, 503):
                 if index + 1 < len(models):
                     continue

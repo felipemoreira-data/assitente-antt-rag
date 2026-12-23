@@ -33,3 +33,15 @@ Aplique a migração 010 antes de usar o fluxo. A verificação inicial testa a 
 ### Busca textual da migração 010
 
 Em consulta somente de leitura com o corpo da RPC, sem vetor, houve cobertura completa em 39/42 casos de desenvolvimento, incluindo todos os 23 acertos anteriores. Foram 13/13 em conceitos, 9/9 em métodos, 6/8 em números, 5/5 em tabelas e 6/7 em comparações. Faltaram páginas nos casos 3, 28 e 57. A medição considera as páginas dos primeiros 12 trechos antes da geração. A busca híbrida requer uma rodada própria.
+
+### Teste de estabilidade no Streamlit
+
+Selecione os oito relatórios e inicie uma conversa. Faça as perguntas em sequência.
+
+1. O pedágio entra no cálculo do piso mínimo de frete segundo a metodologia analisada no RT 1?
+2. Qual foi a divisão percentual das entrevistas por grupo de agentes no RT 5?
+3. Organize esses percentuais em uma tabela com as fontes.
+
+Confira a exclusão do pedágio do piso e o acréscimo ao frete quando aplicável. Verifique os grupos de 60% e 40% na página 13 do RT 5 e a preservação dos dois valores na tabela. Abra as fontes. Registre separadamente falhas de geração, citações e recuperação.
+
+Em caso de limite do Groq e indisponibilidade temporária do Gemini, confira os trechos e a estimativa de espera. Repita a pergunta após a pausa. A janela é local ao processo e o prazo não garante disponibilidade externa. Para simular sem consumir cota, execute `python -m pytest tests/test_generation.py -k groq_recovery`.
