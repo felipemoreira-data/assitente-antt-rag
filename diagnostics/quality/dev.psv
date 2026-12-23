@@ -1,0 +1,60 @@
+A|metodo|1:57|Como o RT 1 obtém o coeficiente do custo fixo (CCF) e qual é sua unidade?|Soma dos custos fixos mensais dividida pelas horas de disponibilidade mensal da composição veicular. Resultado em R$/h.|
+B|conceito|2:13|Quais são as seis classes de custos fixos do RT 2?|Depreciação, remuneração do capital, mão de obra de motoristas, tributos e taxas, risco de acidente e roubo, adicional de cargas perigosas.|
+C|numero|3:17|Qual foi o tamanho da amostra e o período da análise do frete de fertilizantes do RT 3?|12.551 observações, de janeiro de 2017 a dezembro de 2018, agrupadas por origem e destino.|12551 2017 2018
+C|memoria|3:17|E como foi definida a variável dependente nesse estudo?|FRETE em R$/t para fertilizantes a granel transportados por rodovia. Inclui pedágio e exclui ICMS e seguro.|
+C|memoria|3:17|Qual método de estimação foi usado nessa análise?|Regressão linear múltipla estimada por mínimos quadrados ordinários (MQO).|
+D|conceito|4:8|Segundo o RT 4, o que causou o desequilíbrio entre oferta e demanda no transporte rodoviário de cargas?|Expansão da frota estimulada por incentivos à venda de veículos comerciais e contração da demanda com a queda da atividade econômica. Houve ociosidade na frota.|
+E|conceito|5:8|Como o RT 5 relaciona especificidade dos ativos e integração vertical?|Ativos altamente especializados favorecem a integração vertical. Para baixa especificidade, o mercado é eficiente pela disponibilidade de parceiros substitutos.|
+F|conceito|6:7|No RT 6, quais são as unidades da ANTT identificadas por ASCOM, OUVID e PRG?|Assessoria de Comunicação Social, Ouvidoria e Procuradoria Geral, respectivamente.|
+G|conceito|7:6|Quais perfis receberam questionários estruturados no RT 7? Liste na ordem do documento.|Motorista agregado, motorista autônomo (TAC), embarcador, transportadora com 100% de frota própria, transportadora com frota mista, agenciador e cooperativa de transporte.|
+G|memoria|7:6|Organize esses itens em uma tabela.|Sete linhas na mesma ordem, com referência ao RT 7. Sem inventar características.|
+G|memoria|7:6|Como esses questionários foram disponibilizados e quem validou as questões?|Via web pelo Google Forms, após validação junto à ANTT. E-mail e redes sociais foram canais de divulgação.|
+H|conceito|8:8|Quais três modelos de referência para gestão de riscos o RT 8 menciona?|COSO, ISO 31000:2009 e The Orange Book — Management of Risk, Principles and Concepts. Conferir a edição da ISO.|
+I|comparacao|1:53,2:13|Compare a quantidade de elementos de custo fixo na proposta do RT 1 com as classes do RT 2. Por que os totais diferem?|O RT 1 separa depreciação e remuneração de capital por caminhão e implemento, totalizando oito elementos. O RT 2 agrupa esses pares em duas classes, totalizando seis. Exigir fontes dos dois relatórios.|
+J|ausente|3:17|Na página 17 do RT 3, qual foi o valor médio do frete de fertilizantes em dezembro de 2025?|A amostra descrita termina em dezembro de 2018. Recusar a extrapolação e não inventar valor.|
+K|conceito|1:53|Quais são os componentes dos custos fixos na metodologia proposta pelo Relatório Técnico 1? Apresente em tópicos.|Depreciação do caminhão e do implemento, remuneração do capital de cada um, motoristas, tributos e taxas, risco de acidente e roubo, adicional de cargas perigosas. Oito itens.|
+K|memoria|1:53|Organize esses componentes em uma tabela, explicando brevemente cada um.|Oito linhas com explicações e fontes. Se houver apenas reprodução sem explicação, marcar parcial.|
+K|memoria|1:57|Explique melhor o último componente.|Despesas de adequação do transportador e da composição veicular às normas de cargas perigosas, incorporadas aos custos fixos. Aceitar citação literal. Não listar classes de explosivos.|
+L|metodo|1:54|No RT 1, como se calcula a depreciação mensal do implemento?|Aquisição menos revenda, dividida pela vida econômica em meses.|
+L|memoria|1:54|E qual é a unidade dessa vida econômica?|Meses.|
+M|conceito|1:55|O que a taxa de remuneração do capital representa no RT 1?|Custo de oportunidade do capital investido na composição veicular.|
+N|conceito|1:13|O RT 1 inclui o pedágio no cálculo do frete mínimo?|Excluído do cálculo e acrescido ao frete quando aplicável.|
+O|tabela|1:16|Qual a unidade de CF e CMO na Tabela 2 do RT 1?|Ambos em R$/mês.|
+P|tabela|2:30|Na tabela do RT 2, quais as médias de IPVA e de licenciamento?|IPVA de 1,20% e licenciamento de R$ 114,52.|1.2 114.52
+P|memoria|2:30|E os respectivos valores máximos?|3% e R$ 202,55.|3 202.55
+Q|numero|2:30|Quanto custa o licenciamento no primeiro quartil do levantamento do RT 2?|R$ 85,25.|85.25
+R|tabela|2:30|Monte uma tabela com os valores mínimos e máximos do IPVA no RT 2.|Mínimo 1% e máximo 3%.|1 3
+S|numero|3:39|Quantas observações de frete de soja, milho e açúcar o RT 3 reuniu e quando?|27.063 observações de janeiro de 2017 a dezembro de 2018.|27063 2017 2018
+T|comparacao|3:17,3:39|Compare as amostras de fertilizantes e de soja, milho e açúcar no RT 3.|12.551 para fertilizantes e 27.063 para os outros três produtos em conjunto, no mesmo período.|12551 27063
+U|metodo|3:17|Que variável o modelo de fertilizantes do RT 3 busca explicar?|Preço do frete rodoviário em reais por tonelada.|
+V|metodo|3:17|Como a base de fretes de fertilizantes foi agrupada no RT 3?|Por origem e destino de frete.|
+W|ausente|3:39|A amostra de grãos da página 39 do RT 3 permite afirmar o preço de janeiro de 2026?|Recusar a extrapolação. O período termina em 2018.|
+X|numero|4:10|Qual lei resultou da conversão da MP 832/2018 segundo o RT 4?|Lei 13.703/2018.|13703 2018
+X|memoria|4:10|E quando começou o novo ciclo de aperfeiçoamento do método de custos?|Janeiro de 2019.|2019
+Y|conceito|4:8|Como a quantidade de empresas afeta o poder de barganha no RT 4?|A maior concorrência reduz o poder de barganha com clientes.|
+Z|comparacao|1:13,3:17|Compare o tratamento do pedágio no cálculo do piso no RT 1 e na variável FRETE de fertilizantes no RT 3.|O piso exclui o pedágio, que é somado quando aplicável. A variável observada inclui pedágio.|
+AA|numero|5:13|No RT 5, qual a divisão percentual das entrevistas por grupo de agentes?|60% embarcadores ou sindicatos e 40% transportadores ou agenciadores.|60 40
+AA|memoria|5:13|Em quantos grupos de carga foram distribuídas?|Seis grupos.|6
+AB|metodo|5:9|Que custos são centrais na Teoria dos Custos de Mensuração segundo o RT 5?|Custos de controle e mensuração das transações.|
+AC|conceito|5:50|Por que a distância eleva o preço do frete segundo o RT 5?|Aumento da parcela variável relacionada ao uso do equipamento.|
+AD|comparacao|1:13,5:50|Como os RTs 1 e 5 tratam o pedágio na composição do preço do frete?|O primeiro diferencia piso e frete final. O quinto relaciona mais praças a maior preço do frete.|
+AE|tabela|6:23|Na Tabela 8 do RT 6, qual o gasto total da Ouvidoria ligado à PNPM-TRC?|R$ 114.105,87.|114105.87
+AE|memoria|6:23|E quanto desse gasto correspondeu a call center e telefonia?|R$ 91.160,01.|91160.01
+AF|numero|6:23|Qual foi o total da Ouvidoria em 2018 na tabela de custos do RT 6?|R$ 80.935,91.|80935.91
+AG|conceito|6:8|A quem se vincula diretamente a ASCOM no organograma do RT 6?|Gabinete do Diretor-Geral.|
+AH|metodo|6:10|Segundo o RT 6, o que acontece com as manifestações postadas no site durante a audiência?|São analisadas e depois publicadas no site.|
+AI|ausente|6:23|Qual o total do exercício de 2025 informado na Tabela 8 do RT 6?|O quadro não informa 2025. Não atribuir o total histórico a esse ano.|
+AJ|metodo|7:9|Quando o questionário do RT 7 permite selecionar várias regiões de atuação?|Quando as regiões têm importância equivalente nas movimentações.|
+AJ|memoria|7:9|E quais são as opções de região?|Sul, Sudeste, Centro-Oeste, Nordeste e Norte.|
+AK|metodo|7:6|Como foram divulgados os questionários do RT 7?|E-mail e redes sociais pelo Grupo ESALQ-LOG e pela ANTT.|
+AL|comparacao|5:13,7:6|Compare os agrupamentos da amostra de entrevistas do RT 5 com os perfis dos questionários do RT 7.|O RT 5 informa a divisão de 60% e 40%. O RT 7 detalha sete perfis, incluindo motoristas e cooperativas. Não transferir percentuais entre pesquisas.|60 40
+AM|ausente|7:9|Na página 9 do RT 7, qual o percentual de respondentes que escolheu o Nordeste?|A questão apresenta opções de resposta, sem divulgar esse resultado.|
+AN|metodo|8:9|Quais são as três grandes etapas de gestão de riscos segundo a ABNT citada no RT 8?|Definição do contexto, avaliação dos riscos e proposição de tratamento.|
+AN|memoria|8:9|E como essas fases devem ser acompanhadas?|Comunicação com a equipe, monitoramento constante e aperfeiçoamento.|
+AO|conceito|8:11|Explique a lógica da ferramenta bow-tie apresentada no RT 8.|Causa, evento e consequência. Cada consequência representa um risco positivo ou negativo.|
+AP|comparacao|7:6,8:9|Que instrumento de coleta aparece no RT 7 e que etapas de gestão de riscos o RT 8 descreve?|Questionários estruturados por perfil no RT 7. Contexto, avaliação e tratamento no RT 8.|
+AQ|ausente|8:8|A lista de modelos da página 8 do RT 8 confirma o uso da ISO 31000 edição 2025?|Não. A edição mencionada é 2009.|
+AR|numero|3:17|Quantos registros integram o levantamento de preços do transporte rodoviário de fertilizantes no RT 3?|12.551 observações.|12551
+AS|numero|4:10|Em que ano começou o novo ciclo de aperfeiçoamento da metodologia de custos descrito pelo RT 4?|2019.|2019
+AT|tabela|2:30|Resuma em tabela o segundo quartil do licenciamento e do IPVA no RT 2.|R$ 105,71 e 1%.|105.71 1
+AU|comparacao|4:8,5:50|Compare o papel da demanda no desequilíbrio de mercado do RT 4 com o efeito da distância sobre o frete no RT 5.|Contração da demanda e expansão da frota geram ociosidade no RT 4. Maior distância aumenta o custo variável no RT 5.|

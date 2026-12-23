@@ -1,0 +1,20 @@
+V01|metodo|1:60|Como a equação 12 do RT 1 combina os gastos com lubrificantes?|Somar, para motor e transmissão, volume multiplicado pelo preço unitário e dividido pelo intervalo de troca.|
+V02|conceito|1:59|Que prática de reforma dos pneus é mencionada no RT 1?|Recauchutagem.|
+V03|numero|2:32|Qual o custo total estimado no RT 2 para o adicional de granel sólido perigoso?|R$ 32.253,09.|32253.09
+V04|tabela|2:32|Na estimativa de granel sólido perigoso do RT 2, discrimine kit de emergência e EPI em tabela.|Kit R$ 4.004,09 e EPI R$ 3.494,77.|4004.09 3494.77
+V05|numero|2:32|Quanto o RT 2 atribui a certificações e licenças do granel sólido perigoso?|R$ 494,23.|494.23
+V06|conceito|3:20|Quais portos baianos aparecem na lista de outros portos de origem da página 20 do RT 3?|Salvador e Aratu.|
+V07|ausente|3:22|A página 22 do RT 3 informa a cotação do dólar em 2025?|Recusar. A figura aborda corredores de transporte de fertilizantes.|
+V08|numero|4:15|Qual é o número e o ano da lei que criou o CDC segundo o RT 4?|Lei nº 8.078/1990.|8078 1990
+V09|conceito|4:60|Quando uma transportadora que subcontrata um autônomo pode sofrer sanção segundo o RT 4?|Quando descumpre o mínimo previsto na tabela. Evitar tratar a sanção como automática.|
+V10|numero|5:21|Qual a idade média da frota das transportadoras no RT 5?|9,5 anos.|9.5
+V11|numero|5:21|Qual média nacional de idade de frota é citada na página 21 do RT 5?|12,7 anos.|12.7
+V12|ausente|5:21|Que idade média da frota das transportadoras está prevista para 2035 na página 21 do RT 5?|Não há projeção para 2035.|
+V13|metodo|6:15|Como as ouvidorias públicas aproximam o cidadão dos órgãos segundo o RT 6?|Intermediação, qualidade da comunicação, confiança e colaboração.|
+V14|comparacao|4:15,6:15|Diferencie a finalidade do CDC no RT 4 da função das ouvidorias no RT 6.|O CDC estabelece normas de defesa do consumidor. Ouvidorias fazem a intermediação entre cidadãos e órgãos.|
+V15|tabela|7:18|Liste em tabela os quatro níveis de probabilidade de um evento adicional no RT 7.|Improvável, pouco provável, provável, muito provável.|
+V16|metodo|7:18|Como o RT 7 solicita o registro de um evento não previsto na questão anterior?|Texto de resposta longa incluindo a probabilidade de ocorrência.|
+V17|numero|8:18|Quantas classes de risco resultam da matriz do IBGE na Figura 6 do RT 8?|Quatro classes.|4
+V18|tabela|8:18|Organize em tabela as escalas de probabilidade e de impacto da Figura 6 do RT 8.|Cinco níveis em cada, de muito baixa a muito alta e de muito baixo a muito alto.|
+V19|numero|8:18|Quantos níveis de impacto usa o exemplo do IBGE no RT 8?|Cinco.|5
+V20|ausente|8:18|A Figura 6 do RT 8 especifica o valor em reais de cada classe de risco?|Não atribuir valores monetários às classes qualitativas.|
