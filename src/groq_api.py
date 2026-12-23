@@ -45,15 +45,81 @@ def retry_seconds(response):
     return max(1, math.ceil(seconds)) if math.isfinite(seconds) else 60
 
 
-def fit_context(system, question, recent, context, max_bytes=13500):
-    # Aproximação para português. Reserva 2 mil tokens de saída e margem para o protocolo.
-    # Mantém a ordem do ranking e apenas fontes inteiras com numeração contígua.
-    for count in range(len(context), 0, -1):
-        payload = json.dumps(dict(question=question, history=recent, sources=context[:count]),
-                             ensure_ascii=False, separators=(",", ":"))
-        if len((system + payload).encode("utf8")) <= max_bytes:
-            return payload, count
-    return None, 0
+def passage(text, terms, numeric):
+    """Escolhe uma janela literal de frases completas, sem concatenar cortes."""
+    sentences = re.split(r'(?<=[.!?]) (?=[A-ZÁÉÍÓÚÃÕÇ0-9])', text)
+    if len(text) <= 480 or len(sentences) == 1:
+        return text
+
+    def score(sentence):
+        matches = terms.intersection(re.findall(r"\w+", sentence.casefold()))
+        return len(matches) + int(numeric and bool(re.search(r"\d", sentence)))
+
+    center = max(range(len(sentences)), key=lambda i: score(sentences[i]))
+    start = end = center
+    for i in (center - 1, center + 1):
+        if 0 <= i < len(sentences):
+            a, b = min(i, start), max(i, end)
+            if len(" ".join(sentences[a:b+1])) <= 560:
+                start, end = a, b
+    return " ".join(sentences[start:end+1])
+
+
+def fit_context(system, question, recent, context, max_bytes, previous=None):
+    """Retorna o JSON e os índices originais, na ordem apresentada ao modelo."""
+    def encode(indices, items):
+        sources = [dict(items[i], source=n) for n, i in enumerate(indices, 1)]
+        return json.dumps(dict(question=question, history=recent, sources=sources),
+                          ensure_ascii=False, separators=(",", ":"))
+
+    def fits(payload):
+        return len((system + payload).encode("utf8")) <= max_bytes
+
+    indices = list(range(len(context)))
+    full = encode(indices, context)
+    if fits(full):
+        return full, indices
+    terms = set(re.findall(r"\w{4,}", question.casefold()))
+    terms -= {"qual", "quais", "como", "para", "sobre", "relatório", "técnico", "segundo"}
+    numeric = bool(re.search(r"percent|quant|total|valor|número|amostra|período|taxa|%", question, re.I))
+    items = list(context)
+    if previous is None:
+        # Preservar o primeiro resultado e tabelas. Comprimir apenas texto corrido.
+        for i in indices[1:]:
+            item = context[i]
+            if item["kind"] == "text":
+                items[i] = dict(item, content=passage(item["content"], terms, numeric))
+
+    def priority(i):
+        text = items[i]["content"]
+        overlap = len(terms.intersection(re.findall(r"\w+", text.casefold())))
+        number = numeric and bool(re.search(r"\d+(?:[.,]\d+)?\s*%", text))
+        item = items[i]
+        adjacent = any(
+            item["title"] == prev["title"] and (
+                (item["page"] == prev["page"] + 1 and item.get("position") == 0) or
+                (item["page"] == prev["page"] and prev.get("position") is not None
+                 and item.get("position") == prev["position"] + 1))
+            for prev in items[:min(i, 2)])
+        # Proteger as duas primeiras posições do ranking e comparações entre documentos.
+        return (previous is not None and i not in previous, i < 2,
+                2 * min(3, overlap) + 2 * number + adjacent - i / 2)
+
+    chosen = []
+    for i in sorted(indices, key=priority, reverse=True):
+        if items[i]["content"] and fits(encode(chosen + [i], items)):
+            chosen.append(i)
+    chosen.sort()
+    if not chosen:
+        return None, []
+    # Reinvestir o espaço livre nas fontes originais de maior prioridade.
+    for i in chosen:
+        short = items[i]
+        if short != context[i]:
+            items[i] = context[i]
+            if not fits(encode(chosen, items)):
+                items[i] = short
+    return encode(chosen, items), chosen
 
 
 class TokenBudget:

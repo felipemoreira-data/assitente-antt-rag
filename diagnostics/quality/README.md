@@ -51,3 +51,7 @@ Em caso de limite do Groq e indisponibilidade temporária do Gemini, confira os 
 Em uma nova conversa, pergunte “O pedágio entra no piso mínimo segundo o RT 1?” e depois “Qual foi a divisão percentual das entrevistas por grupo de agentes no RT 5?”. Em Manage app → Logs, filtre por `consulta=`. Cada pergunta deve ter um identificador diferente, com início, rota e resultado final. Uma resposta local ou em cache dispensa chamadas externas.
 
 Na rota RAG, confira busca, orçamento por modelo Groq, validação e eventual transição para Gemini. `groq_configurado=True` indica uma chave presente, sem testar sua validade. `saldo_local_antes` é uma estimativa por processo antes da reserva. Uma pausa local pode impedir a chamada mesmo com saldo. Confira status e duração em caso de falha. Para simular o caminho de erro sem gastar cota, execute `python -m pytest tests/test_generation.py -k console_fallback_trace`.
+
+### Contexto extrativo e segunda tentativa
+
+Em uma conversa nova pergunte “O pedágio entra no piso mínimo segundo o RT 1?” e “Qual foi a divisão percentual das entrevistas por grupo de agentes no RT 5?”. Verifique a exclusão do pedágio e os percentuais de 60% e 40% nas fontes do RT 5. Compare os registros de etapa=contexto (relatório e página, bytes e cobertura integral dos trechos compactados) com os quatro trechos enviados antes. Confira se o segundo modelo recebeu fontes complementares em caso de insuficiência, e registre tokens e tempo total. Uma tentativa adicional pode aumentar o consumo.

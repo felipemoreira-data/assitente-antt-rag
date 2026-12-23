@@ -215,11 +215,12 @@ def try_groq(key, question, recent, context, hits, mode, start, progress, retrie
     compact = [dict(item, content=compact_header(question, item["content"]))
                if item["kind"] == "text" else item for item in context]
     output = groq_api.output_limit(question, mode)
-    payload, count = groq_api.fit_context(system, question, recent, compact,
-                                          9500 if output == 1000 else 13500)
-    if not count and output == 1000:
-        payload, count = groq_api.fit_context(system, question, recent, compact)
-    if not count:
+    limit = 9500 if output == 1000 else 13500
+    payload, selected = groq_api.fit_context(system, question, recent, compact, limit)
+    if not selected and output == 1000:
+        limit = 13500
+        payload, selected = groq_api.fit_context(system, question, recent, compact, limit)
+    if not selected:
         log.info("etapa=geracao provedor=groq resultado=contexto_excedido")
         return None
     reason = "preferencial"
@@ -228,6 +229,20 @@ def try_groq(key, question, recent, context, hits, mode, start, progress, retrie
         if remaining <= 1:
             reason = "prazo"
             break
+        if reason == "insufficient":
+            extra, indices = groq_api.fit_context(system, question, recent, compact, limit, selected)
+            if not indices or extra == payload:
+                break
+            payload, selected = extra, indices
+        sent = json.loads(payload)["sources"]
+        visible = [dict(hits[i], content=item["content"]) for i, item in zip(selected, sent)]
+        count = len(visible)
+        complete = count == len(hits) and all(
+            item["content"] == compact[i]["content"] for i, item in zip(selected, sent))
+        pages = ",".join(f"{min(report_numbers(h['document_title']), default=0)}:{h['page_number']}"
+                         for h in visible)
+        log.info("etapa=contexto paginas=%s completo=%s bytes=%d", pages, complete,
+                 len((system + payload).encode("utf8")))
         log.info("etapa=rota provedor=groq modelo=%s motivo=%s trechos=%d saida_max=%d",
                  name, reason, count, output)
         if progress:
@@ -235,7 +250,7 @@ def try_groq(key, question, recent, context, hits, mode, start, progress, retrie
         begin = monotonic()
         try:
             raw, tokens = groq_api.complete(key, name, system, payload, min(8, remaining), output)
-            answer = timed_verify(raw, hits[:count], "groq")
+            answer = timed_verify(raw, visible, "groq")
         except (groq_api.BudgetExceeded, httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             code = getattr(getattr(exc, "response", None), "status_code", 0)
             log.warning("etapa=geracao provedor=groq modelo=%s status=%d tipo=%s duracao_ms=%d",
@@ -252,11 +267,9 @@ def try_groq(key, question, recent, context, hits, mode, start, progress, retrie
         log.info("etapa=geracao provedor=groq modelo=%s resultado=%s trechos=%d tokens=%d "
                  "duracao_ms=%d total_ms=%d", name, answer.status, count, tokens,
                  round((end-begin)*1000), round((end-start)*1000))
-        if answer.status == "ok" or (answer.status == "insufficient" and count == len(hits)):
+        if answer.status == "ok" or (answer.status == "insufficient" and complete):
             return answer
         reason = answer.status
-        if answer.status == "insufficient":
-            break
     log.info("etapa=fallback origem=groq motivo=%s", reason)
     return None
 

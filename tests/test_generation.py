@@ -574,3 +574,54 @@ def test_console_fallback_trace(monkeypatch, configured):
     else:
         assert "motivo=groq_ausente" in trace
         post.assert_not_called()
+
+
+def test_extract_late_evidence_and_keep_source(monkeypatch, caplog):
+    from src import groq_api
+    caplog.set_level("INFO", logger="src.generation")
+    db, ai = Mock(), Mock()
+    quote = "A distribuição observada foi de 72%."
+    hits = [dict(HIT, page_number=i, chunk_id=str(i),
+                 content=("Informações gerais sobre transporte. " * 38 +
+                          (quote if i == 12 else f"Observação adicional {i}.")))
+            for i in range(1, 13)]
+    db.rpc.return_value.execute.return_value.data = hits
+
+    def complete(key, name, system, payload, timeout, output):
+        sent = json.loads(payload)["sources"]
+        assert len((system + payload).encode()) <= 9500
+        assert len(sent) > 4
+        assert all(s["content"] in hits[s["page"]-1]["content"] for s in sent)
+        source = next(s for s in sent if quote in s["content"])
+        return draft(source["source"], quote, "A distribuição foi de 72%."), 500
+
+    monkeypatch.setattr(groq_api, "complete", complete)
+    result = ask(db, ai, "Qual foi a divisão percentual?", [HIT["document_id"]],
+                 model="test", groq_key="test")
+    assert result.sources[0]["page"] == 12 and result.sources[0]["chunk_id"] == "12"
+    assert "etapa=contexto paginas=" in caplog.text and quote not in caplog.text
+    ai.models.generate_content.assert_not_called()
+
+
+def test_second_model_receives_new_passage(monkeypatch):
+    from src import groq_api
+    db, ai = Mock(), Mock()
+    hits = [dict(HIT, page_number=i, chunk_id=str(i),
+                 content=f"Amostra {i} " + "x"*1400) for i in range(1, 13)]
+    db.rpc.return_value.execute.return_value.data = hits
+    seen = set()
+
+    def complete(key, name, system, payload, timeout, output):
+        sent = json.loads(payload)["sources"]
+        assert len((system + payload).encode()) <= 9500
+        if name == groq_api.MODELS[0]:
+            seen.update(s["page"] for s in sent)
+            return '{"blocks":[]}', 300
+        source = next(s for s in sent if s["page"] not in seen)
+        return draft(source["source"], source["content"][:25], "Amostra encontrada."), 500
+
+    monkeypatch.setattr(groq_api, "complete", complete)
+    result = ask(db, ai, "Qual o tamanho da amostra?", [HIT["document_id"]],
+                 model="test", groq_key="test")
+    assert seen and result.status == "ok" and result.sources[0]["page"] not in seen
+    ai.models.generate_content.assert_not_called()
