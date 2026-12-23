@@ -27,3 +27,5 @@ Cada linha PSV contém grupo, categoria, referências RT:página, pergunta, sín
 baseline.json contém as páginas na ordem retornada por search_context, por ID de dev, medidas diretamente em SQL sobre os oito relatórios na revisão 7e59f4d. Sem vetor, com filtro pelos relatórios pedidos, 23/42 tiveram cobertura completa. Foram 12/13 em conceitos, 7/9 em métodos, 3/8 em números, 1/5 em tabelas e 0/7 em comparações. Foram excluídas 13 continuações e cinco perguntas de ausência. A ordem pode variar com empates ou uma nova ingestão.
 
 Teste inicial de geração no grupo C em dev. Verifique 12.551 observações de janeiro de 2017 a dezembro de 2018, FRETE em R$/t com pedágio e sem ICMS ou seguro e regressão linear múltipla por MQO. A evidência de controle é o RT 3, página 17. Confira também as citações e registre onde a resposta divergiu.
+
+Aplique a migração 009 antes de usar o fluxo. A verificação inicial testa a busca sem vetor. A primeira exceção técnica interrompe a rodada e o relatório parcial não deve ser usado como medição completa.
