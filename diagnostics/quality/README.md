@@ -45,3 +45,9 @@ Selecione os oito relatórios e inicie uma conversa. Faça as perguntas em sequ�
 Confira a exclusão do pedágio do piso e o acréscimo ao frete quando aplicável. Verifique os grupos de 60% e 40% na página 13 do RT 5 e a preservação dos dois valores na tabela. Abra as fontes. Registre separadamente falhas de geração, citações e recuperação.
 
 Em caso de limite do Groq e indisponibilidade temporária do Gemini, confira os trechos e a estimativa de espera. Repita a pergunta após a pausa. A janela é local ao processo e o prazo não garante disponibilidade externa. Para simular sem consumir cota, execute `python -m pytest tests/test_generation.py -k groq_recovery`.
+
+### Diagnóstico de geração no Streamlit
+
+Em uma nova conversa, pergunte “O pedágio entra no piso mínimo segundo o RT 1?” e depois “Qual foi a divisão percentual das entrevistas por grupo de agentes no RT 5?”. Em Manage app → Logs, filtre por `consulta=`. Cada pergunta deve ter um identificador diferente, com início, rota e resultado final. Uma resposta local ou em cache dispensa chamadas externas.
+
+Na rota RAG, confira busca, orçamento por modelo Groq, validação e eventual transição para Gemini. `groq_configurado=True` indica uma chave presente, sem testar sua validade. `saldo_local_antes` é uma estimativa por processo antes da reserva. Uma pausa local pode impedir a chamada mesmo com saldo. Confira status e duração em caso de falha. Para simular o caminho de erro sem gastar cota, execute `python -m pytest tests/test_generation.py -k console_fallback_trace`.

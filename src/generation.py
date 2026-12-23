@@ -1,6 +1,6 @@
 """Respostas fundamentadas e rascunhos para comunicação."""
 import json
-import logging
+from .telemetry import logger, gemini_name
 import re
 from time import monotonic
 import unicodedata
@@ -100,7 +100,7 @@ def normalize(text):
 
 
 def rejected(reason):
-    logging.getLogger(__name__).warning("etapa=validacao motivo=%s", reason)
+    logger().warning("etapa=validacao motivo=%s", reason)
     return abstain(True)
 
 
@@ -200,8 +200,16 @@ class GenerationFailure(Exception):
     """Mensagem segura para exibição na interface."""
 
 
+def timed_verify(raw, hits, provider):
+    start = monotonic()
+    answer = verify(raw, hits)
+    logger().info("etapa=validacao provedor=%s resultado=%s duracao_ms=%d",
+                  provider, answer.status, round((monotonic()-start)*1000))
+    return answer
+
+
 def try_groq(key, question, recent, context, hits, mode, start, progress, retries):
-    log = logging.getLogger(__name__)
+    log = logger()
     system = (SYSTEM + "\n" + MODES[mode] + "\nResponda somente em JSON conforme este esquema: "
               + json.dumps(Draft.model_json_schema(), ensure_ascii=False))
     compact = [dict(item, content=compact_header(question, item["content"]))
@@ -214,20 +222,25 @@ def try_groq(key, question, recent, context, hits, mode, start, progress, retrie
     if not count:
         log.info("etapa=geracao provedor=groq resultado=contexto_excedido")
         return None
+    reason = "preferencial"
     for index, name in enumerate(groq_api.MODELS):
         remaining = start + 30 - monotonic()
         if remaining <= 1:
+            reason = "prazo"
             break
+        log.info("etapa=rota provedor=groq modelo=%s motivo=%s trechos=%d saida_max=%d",
+                 name, reason, count, output)
         if progress:
             progress("Tentando Qwen…" if index else f"Preparando a resposta com {count} trechos…")
         begin = monotonic()
         try:
             raw, tokens = groq_api.complete(key, name, system, payload, min(8, remaining), output)
-            answer = verify(raw, hits[:count])
+            answer = timed_verify(raw, hits[:count], "groq")
         except (groq_api.BudgetExceeded, httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             code = getattr(getattr(exc, "response", None), "status_code", 0)
             log.warning("etapa=geracao provedor=groq modelo=%s status=%d tipo=%s duracao_ms=%d",
                         name, code, type(exc).__name__, round((monotonic()-begin)*1000))
+            reason = f"http_{code}" if code else type(exc).__name__
             if isinstance(exc, groq_api.BudgetExceeded) and exc.args:
                 retries.append(monotonic() + exc.args[0])
             elif code == 429:
@@ -241,8 +254,10 @@ def try_groq(key, question, recent, context, hits, mode, start, progress, retrie
                  round((end-begin)*1000), round((end-start)*1000))
         if answer.status == "ok" or (answer.status == "insufficient" and count == len(hits)):
             return answer
+        reason = answer.status
         if answer.status == "insufficient":
             break
+    log.info("etapa=fallback origem=groq motivo=%s", reason)
     return None
 
 
@@ -320,9 +335,9 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
                     normalize(question.split("\nItem referido")[0]), re.I):
                 direct = direct_definition(label, hits)
                 if direct:
-                    logging.getLogger(__name__).info("etapa=geracao resultado=definicao_literal")
+                    logger().info("etapa=geracao resultado=definicao_literal")
                     return direct
-    log = logging.getLogger(__name__)
+    log = logger()
     log.info("etapa=busca duracao_ms=%d trechos=%d", round((monotonic()-start)*1000), len(hits))
     if not hits:
         return abstain()
@@ -345,6 +360,7 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
         result = try_groq(groq_key, question, recent, context, hits, mode, start, progress, retries)
         if result is not None:
             return result
+    route_reason = "fallback_groq" if groq_key else "groq_ausente"
     use_backup = not groq_key and model.removeprefix("models/") == "gemini-helium"
     models = (model, "gemini-4-hydrogen") if use_backup else (model,)
     deadline = start + (30 if groq_key else 55)
@@ -357,8 +373,11 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
         started = monotonic()
         remaining = int((deadline - started) * 1000)
         if remaining < 1000:
+            log.info("etapa=rota provedor=gemini resultado=pulado motivo=prazo")
             return excerpts(hits, timeout_message)
         role = "reserva" if index else "principal"
+        log.info("etapa=rota provedor=gemini modelo=%s papel=%s motivo=%s",
+                 gemini_name(current), role, route_reason)
         timeout = min(18000, remaining) if use_backup and not index else remaining
         try:
             response = ai.models.generate_content(
@@ -384,6 +403,7 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
                 return excerpts(hits, str(generation_error(code)) + " Confira os trechos encontrados.")
             if timed_out or code in (429, 500, 502, 503):
                 if index + 1 < len(models):
+                    route_reason = "timeout" if timed_out else f"http_{code}"
                     continue
                 if timed_out:
                     return excerpts(hits, timeout_message)
@@ -393,10 +413,10 @@ def ask(db, ai, question, documents, *, model, embedding_model=None, dim=768, mo
             if index:
                 return excerpts(hits, "O modelo reserva falhou. Confira os trechos encontrados.")
             raise generation_error(code) from None
-        answer = verify(response.text, hits)
+        answer = timed_verify(response.text, hits, "gemini")
         tokens = getattr(getattr(response, "usage_metadata", None), "total_token_count", None)
         log.info("etapa=consumo provedor=gemini modelo=%s tokens=%d",
-                 current, tokens if isinstance(tokens, int) else -1)
+                 gemini_name(current), tokens if isinstance(tokens, int) else -1)
         end = monotonic()
         log.info("etapa=geracao modelo=%s resultado=%s duracao_ms=%d total_ms=%d caracteres=%d",
                  role, answer.status, round((end-started)*1000), round((end-start)*1000), len(payload))
