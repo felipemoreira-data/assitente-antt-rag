@@ -29,7 +29,8 @@ def retrieve(db, question, documents, *, ai=None, model=None, dim=768):
         if not result.embeddings or len(result.embeddings) != 1:
             raise ValueError("Embedding da consulta indisponível")
         vector = validate(result.embeddings[0].values, dim)
-    return db.rpc("search_context", dict(question=question, selected=ids,
+    return db.rpc("ranked_context", dict(question=_REPORT.sub("", question).strip() or question,
+                  selected=ids, balance_docs=len(ids) > 1 and len(report_numbers(question)) > 1,
                   model_name=model, query_embedding=vector)).execute().data
 
 

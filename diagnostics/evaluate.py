@@ -107,7 +107,7 @@ def check_search(db, titles):
     except APIError as exc:
         code = str(exc.code)
         safe = code if re.fullmatch(r"[A-Z0-9]{5,10}", code) else "APIError"
-        raise SystemExit(f"Busca indisponível antes da avaliação ({safe}). Confira a migração 009.") from None
+        raise SystemExit(f"Busca indisponível antes da avaliação ({safe}). Confira a migração 010.") from None
 
 
 def main():
